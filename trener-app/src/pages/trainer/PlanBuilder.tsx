@@ -8,7 +8,7 @@ import { parseNum } from '../../lib/format';
 import { GROUP_LABEL, MUSCLE_GROUPS, PLAN_STATUS_LABEL } from '../../lib/labels';
 import { currentPlanWeek, groupExercises, planEndDate } from '../../lib/training';
 import { addReps, roundLoad } from '../../lib/calories';
-import type { Client, Exercise, IntakeForm, PlanWorkout, WorkoutExercise, WorkoutLog } from '../../lib/types';
+import type { Client, Exercise, IntakeForm, PlanWorkout, SetDetail, WorkoutExercise, WorkoutLog } from '../../lib/types';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
 import { IntakeAnswers } from './client/OverviewTab';
 
@@ -197,6 +197,7 @@ export default function PlanBuilder() {
                 </span>}
                 actions={<>
                   <Button size="sm" variant="ghost" icon="copy" onClick={() => setCopyW(w)} title="Kopírovať deň" />
+                  {!isTemplate && <Button size="sm" variant={log ? 'ghost' : 'secondary'} icon="check" onClick={() => nav(`/t/zapis/${w.id}`)}>{log ? 'Upraviť zápis' : 'Zapísať výsledky'}</Button>}
                   {!isTemplate && !log && <Button size="sm" variant="ghost" icon="move" onClick={() => setShift({ scope: 'workout', workout: w })} title="Presunúť" />}
                   {!log && <Button size="sm" variant="ghost" icon="trash" onClick={() => deleteWorkout(w)} title="Vymazať deň" />}
                 </>}>
@@ -288,6 +289,12 @@ export default function PlanBuilder() {
                 if (nl !== Number(e.load_kg)) patch.load_kg = nl;
               }
               if (o.addReps) { const nr = addReps(e.reps, o.addReps); if (nr !== e.reps) patch.reps = nr; }
+              if (e.set_details?.length && (o.addKg || o.pct || o.addReps)) {
+                patch.set_details = e.set_details.map((d) => ({
+                  reps: o.addReps ? addReps(d.reps, o.addReps) : d.reps,
+                  load: d.load != null ? roundLoad(d.load * (1 + o.pct / 100) + o.addKg) : d.load,
+                }));
+              }
               if (o.addSets && e.sets) patch.sets = Math.max(1, e.sets + o.addSets);
               if (Object.keys(patch).length) updates.push({ id: e.id, patch });
             }
@@ -355,6 +362,7 @@ function ExerciseEditor({ e, exercises, last, onChange, onDelete, onReplace, onU
           </select>
         </Field>
       </div>
+      <SetDetailsEditor e={e} onChange={onChange} />
       {last && (
         <div className="last-perf">
           <b>Naposledy {fmtDate(last.date)}:</b> {fmtSets(last.sets)}{last.comment ? <> · <i>„{last.comment}"</i></> : null}
@@ -541,5 +549,39 @@ function ProgressionModal({ open, week, hasClient, onClose, onApply }: { open: b
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Rôzna záťaž / opakovania v jednotlivých sériách */
+function SetDetailsEditor({ e, onChange }: { e: WorkoutExercise; onChange: (p: Partial<WorkoutExercise>) => void }) {
+  const [rows, setRows] = useState<SetDetail[] | null>(e.set_details ?? null);
+  useEffect(() => { setRows(e.set_details ?? null); }, [e.set_details]);
+  const commit = (r: SetDetail[] | null) => onChange(r ? { set_details: r, sets: r.length, load_kg: r[0]?.load ?? null, reps: r[0]?.reps ?? e.reps } : { set_details: null });
+  if (!rows) {
+    return (
+      <button className="btn btn-ghost btn-sm" style={{ marginTop: 6 }} onClick={() => {
+        const n = Math.max(1, e.sets ?? 3);
+        const r = Array.from({ length: n }, () => ({ reps: e.reps, load: e.load_kg != null ? Number(e.load_kg) : null }));
+        setRows(r); commit(r);
+      }}>+ Rôzna váha v sériách</button>
+    );
+  }
+  const set = (i: number, patch: Partial<SetDetail>) => setRows((r) => r!.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="set-details">
+      <div className="row-between small"><b>Série podrobne</b>
+        <button className="btn btn-ghost btn-sm" onClick={() => { setRows(null); commit(null); }}>Rovnaké série</button></div>
+      {rows.map((r, i) => (
+        <div key={i} className="sd-row">
+          <span className="sd-no">{i + 1}.</span>
+          <label className="sd-field"><input className="input input-sm" inputMode="decimal" aria-label={`Séria ${i + 1} kg`} value={r.load ?? ''}
+            onChange={(ev) => set(i, { load: parseNum(ev.target.value) })} onBlur={() => commit(rows)} /><span>kg</span></label>
+          <label className="sd-field"><input className="input input-sm" aria-label={`Séria ${i + 1} opakovania`} value={r.reps ?? ''}
+            onChange={(ev) => set(i, { reps: ev.target.value || null })} onBlur={() => commit(rows)} /><span>opak.</span></label>
+          <button className="icon-btn danger" aria-label="Odstrániť sériu" onClick={() => { const n = rows.filter((_, j) => j !== i); setRows(n.length ? n : null); commit(n.length ? n : null); }}><Icon name="x" size={14} /></button>
+        </div>
+      ))}
+      <button className="btn btn-ghost btn-sm" onClick={() => { const n = [...rows, { ...rows[rows.length - 1] }]; setRows(n); commit(n); }}>+ séria</button>
+    </div>
   );
 }

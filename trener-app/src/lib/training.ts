@@ -48,10 +48,20 @@ export function groupExercises<T extends Pick<WorkoutExercise, 'group_key' | 'gr
   return blocks;
 }
 
-export function prescriptionText(e: Pick<WorkoutExercise, 'sets' | 'reps' | 'load_kg' | 'load_note' | 'rest_sec' | 'tempo' | 'rpe' | 'rir'>): string {
+const kgTxt = (n: number) => `${String(Number(n)).replace('.', ',')} kg`;
+
+/** text sérií s rôznou záťažou: '20 kg × 10 · 20 kg × 10 · 23 kg × 8' */
+export function setDetailsText(d: { reps: string | null; load: number | null }[]): string {
+  return d.map((x) => `${x.load != null ? kgTxt(x.load) : 'BW'} × ${x.reps ?? '?'}`).join(' · ');
+}
+
+export function prescriptionText(e: Pick<WorkoutExercise, 'sets' | 'reps' | 'load_kg' | 'load_note' | 'rest_sec' | 'tempo' | 'rpe' | 'rir'> & { set_details?: { reps: string | null; load: number | null }[] | null }): string {
   const parts: string[] = [];
-  if (e.sets || e.reps) parts.push(`${e.sets ?? '?'} × ${e.reps ?? '?'}`);
-  if (e.load_kg != null) parts.push(`${Number(e.load_kg)} kg`);
+  if (e.set_details?.length) parts.push(`${e.set_details.length} ${e.set_details.length >= 2 && e.set_details.length <= 4 ? 'série' : 'sérií'}: ${setDetailsText(e.set_details)}`);
+  else {
+    if (e.sets || e.reps) parts.push(`${e.sets ?? '?'} × ${e.reps ?? '?'}`);
+    if (e.load_kg != null) parts.push(kgTxt(e.load_kg));
+  }
   if (e.load_note) parts.push(e.load_note);
   if (e.rpe != null) parts.push(`RPE ${Number(e.rpe)}`);
   if (e.rir != null) parts.push(`RIR ${Number(e.rir)}`);

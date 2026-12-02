@@ -51,14 +51,17 @@ export interface WorkoutExercise {
   group_rounds: number | null; sets: number | null; reps: string | null; load_kg: number | null; load_note: string | null;
   rest_sec: number | null; tempo: string | null; rpe: number | null; rir: number | null; notes: string | null;
   video_url: string | null; substitute_exercise_id: string | null;
+  set_details?: SetDetail[] | null;
   exercise?: Exercise; substitute?: Exercise | null;
 }
+
+export interface SetDetail { reps: string | null; load: number | null }
 
 export interface PrescriptionSnapshot {
   name: string; notes: string | null; scheduled_date: string | null; week: number;
   exercises: Array<{ workout_exercise_id: string; exercise_id: string; name: string; group_type: GroupType; group_key: string | null;
     sets: number | null; reps: string | null; load_kg: number | null; load_note: string | null; rest_sec: number | null;
-    tempo: string | null; rpe: number | null; rir: number | null; notes: string | null }>;
+    tempo: string | null; rpe: number | null; rir: number | null; notes: string | null; set_details?: SetDetail[] | null }>;
 }
 
 export interface WorkoutLog {

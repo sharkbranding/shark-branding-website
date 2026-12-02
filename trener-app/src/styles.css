@@ -518,3 +518,21 @@ a.dash-kpi:hover { border-color: var(--border-strong); }
 /* štítok hostiteľa (Netlify) dole – lišta a okná nad neho */
 .has-host-badge { --badge-h: 62px; }
 @media (min-width: 901px) { .has-host-badge .trainer-app { --badge-h: 0px; } }
+
+/* série podrobne */
+.set-details { margin-top: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.sd-row { display: grid; grid-template-columns: 26px 1fr 1fr 32px; gap: 6px; align-items: center; }
+.sd-no { font-weight: 700; color: var(--muted); font-size: .85rem; }
+.sd-field { display: flex; align-items: center; gap: 4px; }
+.sd-field span { font-size: .75rem; color: var(--muted); }
+
+/* staršie Safari (iOS < 16.2) nepozná color-mix → plné pozadia, aby lišty neboli priehľadné */
+@supports not (background: color-mix(in srgb, red, blue)) {
+  .bottom-nav { background: var(--surface); }
+  .topbar { background: var(--bg); }
+  .sticky-actions { background: var(--surface); }
+  .badge-teal { border-color: var(--accent); }
+  .error-box, .warn-box, .info-box { border-color: var(--border); }
+  .slot-appt.done, .slot-appt.missed { border-color: var(--border); }
+}
+.bottom-nav { -webkit-transform: translateZ(0); }

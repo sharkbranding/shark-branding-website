@@ -63,5 +63,8 @@ describe('tréningy a upozornenia', () => {
   it('text zadania', () => {
     expect(prescriptionText({ sets: 4, reps: '5', load_kg: 80, load_note: null, rest_sec: 180, tempo: '3-1-1-0', rpe: null, rir: 2 }))
       .toBe('4 × 5 · 80 kg · RIR 2 · tempo 3-1-1-0 · pauza 3:00 min');
+    expect(prescriptionText({ sets: 3, reps: '10', load_kg: 20, load_note: null, rest_sec: 90, tempo: null, rpe: null, rir: null,
+      set_details: [{ reps: '10', load: 20 }, { reps: '10', load: 20 }, { reps: '8', load: 22.5 }] }))
+      .toBe('3 série: 20 kg × 10 · 20 kg × 10 · 22,5 kg × 8 · pauza 1:30 min');
   });
 });

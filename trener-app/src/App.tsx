@@ -25,6 +25,7 @@ const Messages = lazy(() => import('./pages/trainer/Messages'));
 const Payments = lazy(() => import('./pages/trainer/Payments'));
 const Settings = lazy(() => import('./pages/trainer/Settings'));
 const WorkoutLogView = lazy(() => import('./pages/trainer/WorkoutLogView'));
+const TrainerWorkoutLog = lazy(() => import('./pages/trainer/TrainerWorkoutLog'));
 
 const ClientHome = lazy(() => import('./pages/client/ClientHome'));
 const ClientTraining = lazy(() => import('./pages/client/ClientTraining'));
@@ -84,6 +85,7 @@ export default function App() {
           <Route path="jedalnicek/:id/nahlad" element={<MealPlanPreview />} />
           <Route path="checkin/:id" element={<CheckinReview />} />
           <Route path="zaznam/:id" element={<WorkoutLogView />} />
+          <Route path="zapis/:workoutId" element={<TrainerWorkoutLog />} />
           <Route path="kalendar" element={<CalendarPage />} />
           <Route path="kniznica" element={<Library />} />
           <Route path="kniznica/:tab" element={<Library />} />

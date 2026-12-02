@@ -6,7 +6,7 @@ import { fetchLastPerformance, fetchWorkout, fmtSets, type LastPerf } from '../.
 import { useLoad } from '../../lib/hooks';
 import { fmtDate } from '../../lib/dates';
 import { parseNum } from '../../lib/format';
-import type { SetLog, WorkoutExercise, WorkoutLog } from '../../lib/types';
+import type { Client, SetLog, WorkoutExercise, WorkoutLog } from '../../lib/types';
 import { Button, Card, ErrorBox, Field, Icon, Input, LinkButton, Spinner, Textarea, useAction } from '../../components/ui';
 import { ExerciseBlocks, ExerciseInfo } from '../../components/ClientViews';
 import { Comments } from '../../components/Comments';
@@ -14,6 +14,7 @@ import { Comments } from '../../components/Comments';
 interface Row { reps: string; load: string }
 
 function defaultRows(e: WorkoutExercise): Row[] {
+  if (e.set_details?.length) return e.set_details.map((d) => ({ reps: (d.reps ?? '').match(/\d+/g)?.slice(-1)[0] ?? '', load: d.load != null ? String(d.load) : '' }));
   const n = e.group_rounds ?? e.sets ?? 3;
   const reps = (e.reps ?? '').match(/\d+/g);
   const r = reps ? reps[reps.length - 1] : '';
@@ -22,15 +23,20 @@ function defaultRows(e: WorkoutExercise): Row[] {
 
 export default function ClientWorkout() {
   const { workoutId } = useParams();
-  const nav = useNavigate();
   const { client } = useAuth();
+  return <WorkoutLogger workoutId={workoutId!} client={client} backTo="/k/trening" />;
+}
+
+/** Zápis tréningu – používa klient aj tréner (pri osobnom tréningu). */
+export function WorkoutLogger({ workoutId, client, backTo, byTrainer }: { workoutId: string; client: Client | null; backTo: string; byTrainer?: boolean }) {
+  const nav = useNavigate();
   const { data, error } = useLoad(async () => {
     const w = await fetchWorkout(workoutId!);
     const log = must(await supabase.from('workout_logs').select('*, sets:set_logs(*)').eq('workout_id', workoutId!).maybeSingle()) as (WorkoutLog & { sets: SetLog[] }) | null;
     const last = await fetchLastPerformance(client!.id, w.exercises.map((e) => e.exercise_id), w.scheduled_date ?? undefined);
     const burn = log ? ((await supabase.from('calorie_burns').select('kcal').eq('workout_log_id', log.id).maybeSingle()).data as { kcal: number } | null) : null;
     return { w, log, last, burn };
-  }, [workoutId]);
+  }, [workoutId, client?.id]);
   const [rows, setRows] = useState<Record<string, Row[]>>({});
   const [comment, setComment] = useState('');
   const [feeling, setFeeling] = useState<number | null>(null);
@@ -78,8 +84,8 @@ export default function ClientWorkout() {
         must(await supabase.from('calorie_burns').delete().eq('workout_log_id', saved.id).select('id'));
       }
       return true;
-    }, completed ? 'Tréning označený ako splnený 💪' : 'Uložené');
-    if (ok && completed) nav('/k/trening');
+    }, completed ? (byTrainer ? 'Tréning zapísaný ✓' : 'Tréning označený ako splnený 💪') : 'Uložené');
+    if (ok && completed) nav(backTo);
   }
 
   const setRow = (exId: string, i: number, patch: Partial<Row>) => setRows((s) => ({ ...s, [exId]: s[exId].map((r, j) => j === i ? { ...r, ...patch } : r) }));
@@ -109,7 +115,7 @@ export default function ClientWorkout() {
 
   return (
     <div className="stack">
-      <div className="row"><LinkButton to="/k/trening" variant="ghost" icon="back" /><div><h2>{w.name}</h2><span className="small muted">{fmtDate(w.scheduled_date)} · {w.plan.name}</span></div></div>
+      <div className="row"><LinkButton to={backTo} variant="ghost" icon="back" /><div><h2>{w.name}</h2><span className="small muted">{fmtDate(w.scheduled_date)} · {w.plan.name}</span></div></div>
       {log?.completed && <div className="info-box"><Icon name="check" size={15} /> Tréning je splnený. Zápis môžeš ešte upraviť.</div>}
       {w.notes && <div className="info-box pre">{w.notes}</div>}
       <ExerciseBlocks exercises={w.exercises} render={renderExercise} />
@@ -117,7 +123,7 @@ export default function ClientWorkout() {
         <div className="stack">
           <div className="row">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`scale-btn ${feeling === n ? 'active' : ''}`} style={{ width: 44 }} onClick={() => setFeeling(n)}>{['😫', '😕', '😐', '🙂', '💪'][n - 1]}</button>)}</div>
           <Field label="Spálené kalórie (kcal)" hint="Voliteľné – z hodiniek alebo trenažéra. Sčítajú sa za celý mesiac."><Input inputMode="numeric" aria-label="Spálené kalórie" placeholder="napr. 420" value={kcal} onChange={(e) => setKcal(e.target.value)} /></Field>
-          <Field label="Komentár pre trénera"><Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ako sa ti cvičilo, čo bolo ťažké…" /></Field>
+          <Field label={byTrainer ? 'Poznámka k tréningu (uvidí ju aj klient)' : 'Komentár pre trénera'}><Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ako sa ti cvičilo, čo bolo ťažké…" /></Field>
           <Field label="Video techniky" hint={log?.video_path ? 'Video je už nahrané – novým súborom ho nahradíš.' : 'Uloží sa súkromne, uvidí ho iba tréner.'}>
             <input type="file" accept="video/*" capture="environment" onChange={(e) => setVideo(e.target.files?.[0] ?? null)} />
           </Field>
