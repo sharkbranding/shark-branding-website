@@ -73,6 +73,23 @@ await new Promise((res, rej) => {
   setTimeout(() => rej(new Error('vite preview nenaštartoval')), 20000);
 });
 
+async function wideElements(page) {
+  return page.evaluate(() => {
+    const W = document.documentElement.clientWidth;
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.right > W + 1 || r.left < -1)) {
+        // prvky vo vnútri vodorovne posúvateľných pásov sú v poriadku
+        let p = el.parentElement, scroller = false;
+        while (p) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') { scroller = p !== document.body && p !== document.documentElement; if (scroller) break; } p = p.parentElement; }
+        if (!scroller) out.push(`${el.tagName}.${el.className}`.slice(0, 80) + ` [${Math.round(r.left)}–${Math.round(r.right)}]`);
+      }
+    }
+    return { scrollW: document.documentElement.scrollWidth, W, out: out.slice(0, 8) };
+  });
+}
+
 const browser = await chromium.launch();
 const results = [];
 async function scenario(name, user, viewport, fn, colorScheme = 'light') {
@@ -223,6 +240,18 @@ await scenario('kalendár: dochádzka jedným ťuknutím a nový klient podľa m
   assert.equal(appt.body[0].client_id, mock.tables.clients.find((c) => c.full_name === 'Zuzka').id);
 });
 
+await scenario('kalendár: mesačný pohľad', TRAINER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/t/kalendar`);
+  await page.getByRole('tab', { name: 'Mesiac' }).click();
+  await page.getByText('termínov v mesiaci').waitFor();
+  assert.ok(await page.locator('.mg-day').count() >= 28);
+  assert.equal(await page.locator('.mg-day.is-today .ws-dots i').count(), 1, 'dnešný termín ako bodka');
+  const r = await wideElements(page);
+  assert.ok(r.scrollW <= r.W, 'mesiac presahuje displej');
+  await page.locator('.mg-day.is-today').click();
+  await page.getByText('Zuzana Malá').first().waitFor();
+});
+
 await scenario('profil klienta: dnes prišla, váha', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
   await page.goto(`${BASE}/t/klienti/cl1`);
   await page.getByText('z 10 zostáva').waitFor();
@@ -278,23 +307,6 @@ await scenario('štítok Netlify neprekrýva tlačidlá', TRAINER, { width: 390,
   await page.keyboard.press('Escape');
   assert.ok(await free(page.locator('.bottom-nav').getByRole('button', { name: 'Viac' })), 'menu je pod štítkom');
 });
-
-async function wideElements(page) {
-  return page.evaluate(() => {
-    const W = document.documentElement.clientWidth;
-    const out = [];
-    for (const el of document.querySelectorAll('body *')) {
-      const r = el.getBoundingClientRect();
-      if (r.width && (r.right > W + 1 || r.left < -1)) {
-        // prvky vo vnútri vodorovne posúvateľných pásov sú v poriadku
-        let p = el.parentElement, scroller = false;
-        while (p) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') { scroller = p !== document.body && p !== document.documentElement; if (scroller) break; } p = p.parentElement; }
-        if (!scroller) out.push(`${el.tagName}.${el.className}`.slice(0, 80) + ` [${Math.round(r.left)}–${Math.round(r.right)}]`);
-      }
-    }
-    return { scrollW: document.documentElement.scrollWidth, W, out: out.slice(0, 8) };
-  });
-}
 
 for (const [who, user, paths] of [
   ['tréner', TRAINER, ['/t', '/t/klienti', '/t/klienti/cl1', '/t/klienti/cl1/treningy', '/t/klienti/cl1/platby', '/t/kalendar', '/t/spravy', '/t/platby', '/t/kniznica', '/t/nastavenia', '/t/plan/p1', '/t/jedalnicek/mp1']],

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { supabase, must } from '../../lib/supabase';
 import { fetchClients } from '../../lib/api';
 import { useLoad, useMediaQuery } from '../../lib/hooks';
-import { addDays, combineLocal, DAY_LONG, DAY_SHORT, fmtDate, fmtTime, isoOfTs, mondayOf, parseISO, today, weekdayOf } from '../../lib/dates';
+import { addDays, addMonths, combineLocal, DAY_LONG, DAY_SHORT, fmtDate, fmtTime, isoOfTs, mondayOf, monthEnd, monthLabel, monthStart, parseISO, today, weekdayOf } from '../../lib/dates';
 import { APPT_KIND_LABEL, APPT_STATUS_LABEL } from '../../lib/labels';
 import type { Appointment, Client } from '../../lib/types';
 import { Avatar, Button, Icon, PageHeader, Spinner, Tabs, useAction } from '../../components/ui';
@@ -46,12 +46,16 @@ export function ApptRow({ a, client, onOpen, onChanged, showDate }: { a: Appoint
 
 export default function CalendarPage() {
   const desktop = useMediaQuery('(min-width: 1100px)');
-  const [view, setView] = useState<'day' | 'week'>(desktop ? 'week' : 'day');
+  const [view, setView] = useState<'day' | 'week' | 'month'>(desktop ? 'week' : 'day');
   const [day, setDay] = useState(today());
   const monday = mondayOf(day);
+  const gridStart = mondayOf(monthStart(day));
+  const gridEnd = addDays(mondayOf(monthEnd(day)), 7);
+  const rangeStart = view === 'month' ? gridStart : monday;
+  const rangeEnd = view === 'month' ? gridEnd : addDays(monday, 7);
   const { data: clients, reload: reloadClients } = useLoad(fetchClients, []);
   const { data, loading, reload } = useLoad(async () => must(await supabase.from('appointments').select('*')
-    .gte('starts_at', combineLocal(monday, '00:00')).lt('starts_at', combineLocal(addDays(monday, 7), '00:00')).order('starts_at')) as Appointment[], [monday]);
+    .gte('starts_at', combineLocal(rangeStart, '00:00')).lt('starts_at', combineLocal(rangeEnd, '00:00')).order('starts_at')) as Appointment[], [rangeStart, rangeEnd]);
   const [edit, setEdit] = useState<Appointment | null | 'new'>(null);
   const [slot, setSlot] = useState<{ date: string; time: string }>({ date: today(), time: '17:00' });
   const clientOf = (id: string) => clients?.find((c) => c.id === id);
@@ -72,15 +76,15 @@ export default function CalendarPage() {
 
   return (
     <div>
-      <PageHeader title="Kalendár" subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6), true)}`}
+      <PageHeader title="Kalendár" subtitle={view === 'month' ? <span style={{ textTransform: 'capitalize' }}>{monthLabel(day)}</span> : `${fmtDate(monday)} – ${fmtDate(addDays(monday, 6), true)}`}
         actions={<>
-          <Button icon="back" onClick={() => setDay(addDays(day, -7))} aria-label="Predchádzajúci týždeň" />
+          <Button icon="back" onClick={() => setDay(view === 'month' ? addMonths(day, -1) : addDays(day, -7))} aria-label="Predchádzajúce" />
           <Button onClick={() => setDay(today())}>Dnes</Button>
-          <Button icon="arrow" onClick={() => setDay(addDays(day, 7))} aria-label="Ďalší týždeň" />
+          <Button icon="arrow" onClick={() => setDay(view === 'month' ? addMonths(day, 1) : addDays(day, 7))} aria-label="Ďalšie" />
           <Button variant="primary" icon="plus" onClick={() => add(day, '17:00')}>Zapísať klienta</Button>
         </>} />
 
-      <div className="week-strip">
+      {view !== 'month' && <div className="week-strip">
         {week.map((d, i) => {
           const items = ofDay(d).filter((a) => a.status !== 'cancelled');
           return (
@@ -91,11 +95,14 @@ export default function CalendarPage() {
             </button>
           );
         })}
-      </div>
+      </div>}
 
-      <Tabs tabs={[{ key: 'day', label: 'Deň' }, { key: 'week', label: 'Týždeň' }]} value={view} onChange={setView} />
+      <Tabs tabs={[{ key: 'day', label: 'Deň' }, { key: 'week', label: 'Týždeň' }, { key: 'month', label: 'Mesiac' }]} value={view} onChange={setView} />
 
-      {loading && !data ? <Spinner /> : view === 'day' ? (
+      {loading && !data ? <Spinner /> : view === 'month' ? (
+        <MonthGrid day={day} start={gridStart} list={list} clientOf={clientOf} desktop={desktop}
+          onPick={(d) => { setDay(d); setView('day'); }} />
+      ) : view === 'day' ? (
         <div className="card">
           <div className="card-head"><h3 style={{ textTransform: 'capitalize' }}>{DAY_LONG[weekdayOf(day)]} {fmtDate(day).slice(3)}</h3>
             <span className="small muted">{plural(dayAppts.filter((a) => a.status !== 'cancelled').length, 'klient', 'klienti', 'klientov')}</span></div>
@@ -137,6 +144,45 @@ export default function CalendarPage() {
       <p className="small muted" style={{ marginTop: 12 }}>Ťukni na voľnú hodinu a napíš meno – nového klienta aplikácia založí sama. Termíny vidíš aj v profile klienta. <Link to="/t/klienti" className="link">Klienti</Link></p>
       {clients && <AppointmentModal open={edit !== null} appointment={edit === 'new' ? null : edit} defaultDate={slot.date} defaultTime={slot.time}
         onClose={() => setEdit(null)} onSaved={refresh} clients={clients} />}
+    </div>
+  );
+}
+
+function MonthGrid({ day, start, list, clientOf, desktop, onPick }: {
+  day: string; start: string; list: Appointment[]; clientOf: (id: string) => Client | undefined; desktop: boolean; onPick: (d: string) => void;
+}) {
+  const month = day.slice(0, 7);
+  const weeks = Math.ceil((parseISO(addDays(mondayOf(monthEnd(day)), 7)).getTime() - parseISO(start).getTime()) / (7 * 86400000));
+  const cells = Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i));
+  const ofDay = (d: string) => list.filter((a) => isoOfTs(a.starts_at) === d && a.status !== 'cancelled');
+  const inMonth = list.filter((a) => isoOfTs(a.starts_at).startsWith(month) && a.status !== 'cancelled');
+  return (
+    <div className="stack">
+      <div className="month-grid">
+        {DAY_SHORT.map((d) => <div key={d} className="mg-head">{d}</div>)}
+        {cells.map((d) => {
+          const items = ofDay(d);
+          return (
+            <button key={d} className={`mg-day ${d.slice(0, 7) !== month ? 'other' : ''} ${d === today() ? 'is-today' : ''}`} onClick={() => onPick(d)}>
+              <span className="mg-num">{parseISO(d).getDate()}</span>
+              {desktop ? (
+                <span className="mg-names">
+                  {items.slice(0, 3).map((a) => <span key={a.id} className={`mg-name ${apptTone(a)}`}>{fmtTime(a.starts_at)} {clientOf(a.client_id)?.full_name.split(' ')[0] ?? ''}</span>)}
+                  {items.length > 3 && <span className="small muted">+{items.length - 3}</span>}
+                </span>
+              ) : (
+                <span className="ws-dots" style={{ flexWrap: 'wrap', height: 'auto', justifyContent: 'center' }}>{items.slice(0, 6).map((a) => <i key={a.id} className={apptTone(a)} />)}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="row small muted">
+        <span><b style={{ color: 'var(--text)' }}>{inMonth.length}</b> termínov v mesiaci</span>
+        <span style={{ color: 'var(--green)', fontWeight: 700 }}>● {inMonth.filter((a) => a.status === 'completed').length} prišli</span>
+        <span style={{ color: 'var(--red)', fontWeight: 700 }}>● {inMonth.filter((a) => a.status === 'no_show').length} neprišli</span>
+        <span>● {inMonth.filter((a) => a.status === 'scheduled' || a.status === 'rescheduled').length} naplánované</span>
+      </div>
     </div>
   );
 }

@@ -427,11 +427,12 @@ table.table { width: 100%; border-collapse: collapse; }
 .ws-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0 8px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: var(--text); cursor: pointer; }
 .ws-day .ws-name { font-size: .7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
 .ws-day .ws-num { font-size: 1.15rem; font-weight: 800; }
-.ws-day .ws-dots { display: flex; gap: 3px; height: 6px; }
-.ws-day .ws-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-.ws-day .ws-dots i.done { background: var(--green); }
-.ws-day .ws-dots i.missed { background: var(--red); }
-.ws-day .ws-dots i.planned { background: var(--text); }
+.ws-dots { display: flex; gap: 3px; height: 6px; }
+.ws-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.ws-dots i.done { background: var(--green); }
+.ws-dots i.missed { background: var(--red); }
+.ws-dots i.planned { background: var(--text); }
+.mg-day .ws-dots i { width: 7px; height: 7px; }
 .ws-day.is-today { border: 2px solid var(--accent); }
 .ws-day.active { background: var(--primary); color: var(--on-primary); border-color: transparent; }
 .ws-day.active .ws-name { color: inherit; opacity: .7; }
@@ -486,3 +487,16 @@ input.input[type="date"], input.input[type="time"], input.input[type="month"] {
   -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left;
 }
 input.input::-webkit-date-and-time-value { text-align: left; }
+
+/* mesačný pohľad */
+.month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.mg-head { text-align: center; font-size: .7rem; font-weight: 800; color: var(--muted); text-transform: uppercase; padding: 4px 0; }
+.mg-day { min-height: 62px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: var(--text); cursor: pointer; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.mg-day.other { opacity: .35; }
+.mg-day.is-today { border: 2px solid var(--accent); }
+.mg-num { font-weight: 800; font-size: .95rem; }
+.mg-names { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.mg-name { font-size: .72rem; font-weight: 650; border-radius: 6px; padding: 2px 5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surface-2); }
+.mg-name.done { background: var(--green-50); color: var(--green); }
+.mg-name.missed { background: var(--red-50); color: var(--red); }
+@media (min-width: 901px) { .mg-day { min-height: 110px; align-items: stretch; } .mg-num { align-self: flex-start; padding-left: 4px; } }
