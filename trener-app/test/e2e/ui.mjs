@@ -224,6 +224,12 @@ await scenario('manifest a inštalovateľnosť', null, { width: 390, height: 844
 await scenario('kalendár: dochádzka jedným ťuknutím a nový klient podľa mena', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
   await page.goto(`${BASE}/t/kalendar`);
   await page.getByText('Zuzana Malá').first().waitFor();
+  // okno existujúceho termínu sa zmestí na displej iPhonu
+  await page.locator('.slot-main').first().click();
+  const m = await page.locator('.modal').boundingBox();
+  const inner = await page.locator('.modal-body').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+  assert.ok(m.x >= 0 && m.x + m.width <= 391 && inner[0] <= inner[1], `okno termínu presahuje: ${JSON.stringify([m, inner])}`);
+  await page.keyboard.press('Escape');
   // force: Playwright pri posúvaní umiestni tlačidlo pod plávajúcu spodnú navigáciu (len artefakt testu)
   await page.getByRole('button', { name: 'Prišiel', exact: true }).click({ force: true });
   await page.getByText(/prišiel\/a – odpočítané/).waitFor();
@@ -303,6 +309,7 @@ await scenario('štítok Netlify neprekrýva tlačidlá', TRAINER, { width: 390,
   };
   await page.goto(`${BASE}/t`);
   await page.getByRole('button', { name: 'Zapísať platbu' }).click();
+  { const m = await page.locator('.modal').boundingBox(); assert.ok(m.x >= 0 && m.x + m.width <= 391, 'okno platby presahuje'); }
   assert.ok(await free(page.getByRole('dialog').getByRole('button', { name: 'Uložiť' })), 'Uložiť je pod štítkom');
   await page.keyboard.press('Escape');
   assert.ok(await free(page.locator('.bottom-nav').getByRole('button', { name: 'Viac' })), 'menu je pod štítkom');

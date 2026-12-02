@@ -159,7 +159,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 @media (max-width: 900px) {
   .page-head { align-items: stretch; flex-direction: column; margin-bottom: 16px; }
   .page-head > * { min-width: 0; max-width: 100%; }
-  .page-actions { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; width: calc(100% + 32px); max-width: none; }
+  .page-actions { flex-wrap: wrap; gap: 8px; }
+  .page-actions > .btn-primary { flex: 1 1 100%; order: 10; }
+  .page-actions > .btn:not(.btn-primary) { flex: 1 1 auto; }
   .page-actions::-webkit-scrollbar { display: none; }
 }
 
@@ -518,3 +520,15 @@ input.input::-webkit-date-and-time-value { text-align: left; }
 .appt b { flex: none; }
 .appt-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appt-mark { font-weight: 900; flex: none; }
+
+/* nič nesmie roztiahnuť stĺpec ani okno do šírky (iPhone) */
+.stack > *, .stack-sm > *, .form-grid > *, .grid-2 > *, .card-body > *, .modal-body > * { min-width: 0; }
+.modal { overflow: hidden; max-width: 100vw; }
+.modal-body { overflow-x: hidden; }
+.modal .chips { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; }
+.modal .form-grid { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
+.modal-foot { flex-wrap: nowrap; }
+.modal-foot .btn { min-width: 0; }
+
+.kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 600px) { .kpis-3 .kpi { padding: 12px 10px; border-radius: 18px; } .kpis-3 .stat-value { font-size: 1.05rem; } .kpis-3 .stat-label { font-size: .72rem; } }

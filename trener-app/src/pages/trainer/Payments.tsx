@@ -60,10 +60,10 @@ export default function Payments() {
           <Button icon="arrow" onClick={() => setMonth(addMonths(month, 1))} aria-label="Ďalší mesiac" />
           <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>Zapísať platbu</Button>
         </>} />
-      <div className="kpis" style={{ marginBottom: 16 }}>
-        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--green)' }}>{eur(paidSum)}</span><span className="stat-label">Zaplatené v mesiaci ({data.paid.length})</span></div>
-        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--amber)' }}>{eur(unpaidSum)}</span><span className="stat-label">Neuhradené so splatnosťou v mesiaci ({unpaid.length})</span></div>
-        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--red)' }}>{eur(olderSum)}</span><span className="stat-label">Staršie neuhradené ({data.older.length})</span></div>
+      <div className="kpis kpis-3" style={{ marginBottom: 16 }}>
+        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--green)' }}>{eur(paidSum)}</span><span className="stat-label">Zaplatené ({data.paid.length})</span></div>
+        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--amber)' }}>{eur(unpaidSum)}</span><span className="stat-label">Čaká na úhradu ({unpaid.length})</span></div>
+        <div className="kpi stat"><span className="stat-value" style={{ color: 'var(--red)' }}>{eur(olderSum)}</span><span className="stat-label">Po splatnosti ({data.older.length})</span></div>
       </div>
       <div className="stack">
         <Card title="Platby so splatnosťou v mesiaci">{data.due.length ? table(data.due) : <Empty>Žiadne platby.</Empty>}</Card>
