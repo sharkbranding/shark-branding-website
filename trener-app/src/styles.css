@@ -459,3 +459,9 @@ table.table { width: 100%; border-collapse: collapse; }
 .appt.done { background: var(--green-50); color: var(--green); }
 .appt.missed { background: var(--red-50); color: var(--red); }
 .appt.cancelled { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }
+
+/* štítok hostiteľa dole – spodná navigácia ide nad neho */
+.has-host-badge { --badge-h: 62px; }
+.has-host-badge .bottom-nav { bottom: calc(10px + var(--badge-h) + env(safe-area-inset-bottom)); }
+.has-host-badge .client-shell, .has-host-badge .main { padding-bottom: calc(var(--nav-h) + 40px + var(--badge-h)); }
+@media (min-width: 901px) { .has-host-badge .trainer-app .main { padding-bottom: 56px; } }

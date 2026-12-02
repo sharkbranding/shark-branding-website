@@ -32,18 +32,17 @@ export default function Clients() {
 
   if (loading && !data) return <Spinner />;
   if (!data) return <ErrorBox error={error} />;
-  const chip = <T extends string>(value: T, cur: T, set: (v: T) => void, label: string) =>
-    <button key={label} className={`chip ${cur === value ? 'active' : ''}`} onClick={() => set(value)}>{label}</button>;
   return (
     <div>
       <PageHeader title="Klienti" subtitle={`${data.clients.filter((c) => c.status === 'active').length} aktívnych`} actions={<LinkButton to="/t/klienti/novy" variant="primary" icon="plus">Pridať klienta</LinkButton>} />
       <div className="stack" style={{ marginBottom: 16 }}>
         <div className="search"><Icon name="search" /><Input placeholder="Hľadať meno, e-mail, cieľ…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="chips">
-          {chip('all', att, setAtt, 'Všetci')}
-          {chip('any', att, setAtt, '⚡ Vyžaduje pozornosť')}
-          {chip('all' as Cooperation | 'all', coop, setCoop, 'Každá spolupráca')}
-          {(Object.keys(COOP_LABEL) as Cooperation[]).map((k) => chip(k, coop, setCoop, COOP_LABEL[k]))}
+          <button className={`chip ${att === 'all' && coop === 'all' ? 'active' : ''}`} onClick={() => { setAtt('all'); setCoop('all'); }}>Všetci</button>
+          <button className={`chip ${att === 'any' ? 'active' : ''}`} onClick={() => { setAtt(att === 'any' ? 'all' : 'any'); }}>⚡ Vyžaduje pozornosť</button>
+          {(Object.keys(COOP_LABEL) as Cooperation[]).map((k) => (
+            <button key={k} className={`chip ${coop === k ? 'active' : ''}`} onClick={() => setCoop(coop === k ? 'all' : k)}>{COOP_LABEL[k]}</button>
+          ))}
         </div>
         <div className="row">
           <Select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | 'all')} style={{ maxWidth: 200 }}>
