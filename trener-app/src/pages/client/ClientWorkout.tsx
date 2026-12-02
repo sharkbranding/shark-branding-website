@@ -113,7 +113,7 @@ export default function ClientWorkout() {
           <Comments targetType="workout" targetId={w.id} clientId={client.id} trainerId={client.trainer_id} compact />
         </div>
       </Card>
-      <div className="row" style={{ position: 'sticky', bottom: 70, background: 'var(--bg)', padding: '8px 0' }}>
+      <div className="sticky-actions">
         <Button onClick={() => save(false)} busy={busy}>Uložiť priebežne</Button>
         <Button variant="primary" icon="check" onClick={() => save(true)} busy={busy} className="grow">Označiť ako splnený</Button>
       </div>

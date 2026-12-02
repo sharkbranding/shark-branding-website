@@ -472,3 +472,13 @@ table.table { width: 100%; border-collapse: collapse; }
 .inbody-kpi .stat-value { font-size: 1.35rem; }
 .inbody-kpi .stat-value small { font-size: .8rem; color: var(--muted); font-weight: 600; }
 @media (max-width: 600px) { .inbody-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.has-host-badge .modal-foot { padding-bottom: calc(18px + var(--badge-h) + env(safe-area-inset-bottom)); }
+.has-host-badge .toasts { bottom: calc(var(--nav-h) + 24px + var(--badge-h) + env(safe-area-inset-bottom)); }
+.has-host-badge .sticky-actions { bottom: calc(var(--nav-h) + 18px + var(--badge-h) + env(safe-area-inset-bottom)); }
+@media (min-width: 601px) { .has-host-badge .modal-foot { padding-bottom: 18px; } .has-host-badge .modal { max-height: calc(100dvh - 32px - var(--badge-h)); } }
+
+/* iPhone: polia dátumu a času rovnako široké ako ostatné */
+input.input[type="date"], input.input[type="time"], input.input[type="month"] {
+  -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left;
+}
+input.input::-webkit-date-and-time-value { text-align: left; }

@@ -87,7 +87,7 @@ async function scenario(name, user, viewport, fn, colorScheme = 'light') {
   if (user) await ctx.addInitScript(sessionScript(user));
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => { errors.push(e.message); if (process.env.DBG) console.log(e.stack?.slice(0, 800)); });
   try {
     await fn(page, mock);
     assert.deepEqual(errors, [], 'chyby v prehliadači');
@@ -259,6 +259,24 @@ await scenario('klient vidí svoje InBody', CLIENT_USER, { width: 390, height: 8
   await page.goto(`${BASE}/k/pokrok`);
   await page.getByText('Kostrová svalová hmota').first().waitFor();
   assert.equal(await page.getByRole('button', { name: 'Nové meranie' }).count(), 0, 'klient nemá zapisovať InBody');
+});
+
+await scenario('štítok Netlify neprekrýva tlačidlá', TRAINER, { width: 390, height: 844 }, async (page) => {
+  // napodobený štítok „Powered by Netlify“ ako na bezplatnom pláne
+  await page.addInitScript(() => window === window.top && document.addEventListener('DOMContentLoaded', () => {
+    const f = document.createElement('iframe'); f.title = 'Powered by Netlify';
+    f.style.cssText = 'position:fixed;bottom:0;right:0;width:216px;height:62px;border:0;z-index:2147483645;background:#123';
+    document.body.appendChild(f);
+  }));
+  const free = async (loc) => {
+    const b = await loc.boundingBox();
+    return page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName !== 'IFRAME', [b.x + b.width - 10, b.y + b.height / 2]);
+  };
+  await page.goto(`${BASE}/t`);
+  await page.getByRole('button', { name: 'Zapísať platbu' }).click();
+  assert.ok(await free(page.getByRole('dialog').getByRole('button', { name: 'Uložiť' })), 'Uložiť je pod štítkom');
+  await page.keyboard.press('Escape');
+  assert.ok(await free(page.locator('.bottom-nav').getByRole('button', { name: 'Viac' })), 'menu je pod štítkom');
 });
 
 await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
