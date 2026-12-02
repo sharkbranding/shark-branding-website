@@ -475,9 +475,9 @@ await scenario('nastavenia: IBAN a ukážka QR', TRAINER, { width: 390, height: 
 
 const photoFx = (fx) => {
   fx.progress_photos = [
-    { id: 'ph1', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -84), pose: 'front', path: `${TRAINER.id}/cl1/progress/1.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
-    { id: 'ph3', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -40), pose: 'front', path: `${TRAINER.id}/cl1/progress/3.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
-    { id: 'ph2', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -2), pose: 'front', path: `${TRAINER.id}/cl1/progress/2.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+    { id: 'ph1', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -84), pose: 'front', path: `${TRAINER.id}/cl1/progress/1.jpg`, weight_kg: 87.2, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+    { id: 'ph3', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -40), pose: 'front', path: `${TRAINER.id}/cl1/progress/3.jpg`, weight_kg: 76.0, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+    { id: 'ph2', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -2), pose: 'front', path: `${TRAINER.id}/cl1/progress/2.jpg`, weight_kg: 65.4, uploaded_by: CLIENT_USER.id, created_at: TODAY },
   ];
   const created = addDays(TODAY, -30) + 'T08:00:00Z';
   fx.habits = [
@@ -511,6 +511,9 @@ await scenario('klient: fotky pred a po s posuvníkom', CLIENT_USER, { width: 39
   const ba = page.locator('.ba');
   await ba.waitFor();
   await ba.scrollIntoViewIfNeeded();
+  await page.getByText('−21,8 kg').waitFor();
+  await page.waitForTimeout(300);
+  if (process.env.SHOTS) await page.locator('.card', { hasText: 'Fotky pred a po' }).screenshot({ path: `${process.env.SHOTS}/foto-posuvnik.png` });
   const box = await ba.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -518,10 +521,10 @@ await scenario('klient: fotky pred a po s posuvníkom', CLIENT_USER, { width: 39
   await page.mouse.up();
   const clip = await page.locator('.ba img[alt="Pred"]').evaluate((el) => el.style.clipPath);
   assert.match(clip, /inset\(0px (7\d|8\d)(\.\d+)?% 0px 0px\)/, 'posuvník sa posunul: ' + clip);
-  await page.getByText('Rozdiel 82 dní').waitFor();
-  if (process.env.SHOTS) await page.locator('.card', { hasText: 'Fotky pred a po' }).screenshot({ path: `${process.env.SHOTS}/foto-posuvnik.png` });
+  await page.getByText('−21,8 kg').waitFor();
+  await page.getByText('za 82 dní').waitFor();
   await page.locator('.photo-thumb.pick').first().click();
-  await page.getByText('Rozdiel 38 dní').waitFor();
+  await page.getByText('−10,6 kg').waitFor();
   await page.getByRole('tab', { name: 'Časová os' }).click();
   await page.getByText('TERAZ ·').waitFor();
   await page.getByRole('slider', { name: 'Časová os fotiek' }).fill('0');

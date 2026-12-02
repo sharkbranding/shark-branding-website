@@ -1,13 +1,27 @@
 /** Fotky pred/po: nahrávanie, porovnanie s posuvníkom a obrázok na zdieľanie. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../lib/auth';
 import { supabase, must, MEDIA_BUCKET, safeFileName } from '../lib/supabase';
 import { useLoad } from '../lib/hooks';
 import { diffDays, fmtDate, today } from '../lib/dates';
+import { num, parseNum } from '../lib/format';
 import type { Client } from '../lib/types';
 import { Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, Select, useAction, useToast } from './ui';
 
-export interface ProgressPhoto { id: string; trainer_id: string; client_id: string; taken_on: string; pose: Pose; path: string; uploaded_by: string | null; created_at: string }
+export interface ProgressPhoto { id: string; trainer_id: string; client_id: string; taken_on: string; pose: Pose; path: string; uploaded_by: string | null; created_at: string; weight_kg?: number | null }
+
+const kg = (p?: ProgressPhoto) => (p?.weight_kg != null ? `${num(p.weight_kg, 1)} kg` : '');
+/** rozdiel váhy medzi fotkami, napr. „−21,8 kg“ */
+export function weightDiff(a?: ProgressPhoto, b?: ProgressPhoto): string {
+  if (a?.weight_kg == null || b?.weight_kg == null) return '';
+  const d = Math.round((b.weight_kg - a.weight_kg) * 10) / 10;
+  return `${d > 0 ? '+' : d < 0 ? '−' : ''}${num(Math.abs(d), 1)} kg`;
+}
+/** štítok na fotke: váha veľkým, dátum pod ním */
+function Tag({ p, now, side }: { p: ProgressPhoto; now?: boolean; side: 'l' | 'r' }) {
+  return <span className={`ba-tag ${side}`}><b>{now ? 'TERAZ' : ''}{now && p.weight_kg != null ? ' · ' : ''}{kg(p)}</b><small>{fmtDate(p.taken_on, true)}</small></span>;
+}
+const lbl = (p: ProgressPhoto) => [kg(p), fmtDate(p.taken_on, true)].filter(Boolean).join(' · ');
 type Pose = 'front' | 'side' | 'back' | 'other';
 const POSE: Record<Pose, string> = { front: 'Spredu', side: 'Z boku', back: 'Zozadu', other: 'Iné' };
 
@@ -100,7 +114,7 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
           </div>}
           {list.length < 2 ? (
             <>
-              {after && <div className="ba"><img src={data.urls[after.path]} alt="Teraz" /><span className="ba-tag r">TERAZ · {fmtDate(after.taken_on, true)}</span></div>}
+              {after && <div className="ba"><img src={data.urls[after.path]} alt="Teraz" /><Tag p={after} now side="r" /></div>}
               <div className="small muted">Na porovnanie treba aspoň 2 fotky v polohe „{POSE[pose]}“ z rôznych dní.</div>
             </>
           ) : (
@@ -115,7 +129,7 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
                 <>
                   <div className="ba">
                     {list.map((p, i) => <img key={p.id} src={data.urls[p.path]} alt={i === ti ? `Fotka ${fmtDate(p.taken_on)}` : ''} style={{ opacity: i === ti ? 1 : 0, transition: 'opacity .2s' }} />)}
-                    <span className={`ba-tag ${ti === list.length - 1 ? 'r' : 'l'}`}>{ti === list.length - 1 ? 'TERAZ' : `pred ${Math.abs(diffDays(after!.taken_on, shown.taken_on))} dňami`} · {fmtDate(shown.taken_on, true)}</span>
+                    <span className={`ba-tag ${ti === list.length - 1 ? 'r' : 'l'}`}>{ti === list.length - 1 ? 'TERAZ' : `pred ${Math.abs(diffDays(after!.taken_on, shown.taken_on))} dňami`} · {lbl(shown)}</span>
                   </div>
                   <div className="photo-timeline">
                     <span className="small muted">najstaršia</span>
@@ -127,10 +141,10 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
               ) : before && after && (
                 <>
                   {mode === 'slider'
-                    ? <BeforeAfterSlider before={data.urls[before.path]} after={data.urls[after.path]} beforeLabel={fmtDate(before.taken_on, true)} afterLabel={fmtDate(after.taken_on, true)} />
+                    ? <BeforeAfterSlider before={data.urls[before.path]} after={data.urls[after.path]} beforeTag={<Tag p={before} side="l" />} afterTag={<Tag p={after} now side="r" />} />
                     : <div className="ba-side">
-                        <figure><img src={data.urls[before.path]} alt="Pred" /><figcaption>{fmtDate(before.taken_on, true)}</figcaption></figure>
-                        <figure><img src={data.urls[after.path]} alt="Teraz" /><figcaption className="now">TERAZ · {fmtDate(after.taken_on, true)}</figcaption></figure>
+                        <figure><img src={data.urls[before.path]} alt="Pred" /><figcaption>{lbl(before)}</figcaption></figure>
+                        <figure><img src={data.urls[after.path]} alt="Teraz" /><figcaption className="now">TERAZ · {lbl(after)}</figcaption></figure>
                       </div>}
                   {mode === 'slider' && <div className="small muted" style={{ textAlign: 'center' }}>Ťahaj lištu v strede doľava a doprava ↔</div>}
                   <div>
@@ -139,13 +153,13 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
                       {older.map((p) => (
                         <button key={p.id} type="button" className={`photo-thumb pick ${p.id === beforeId ? 'sel' : ''}`} aria-pressed={p.id === beforeId} onClick={() => setBeforeId(p.id)}>
                           <img src={data.urls[p.path]} alt={`Fotka ${fmtDate(p.taken_on)}`} loading="lazy" />
-                          <span className="pt-l">{fmtDate(p.taken_on)}</span>
+                          <span className="pt-l">{fmtDate(p.taken_on)}{p.weight_kg != null ? <><br />{kg(p)}</> : null}</span>
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <span className="small muted">Rozdiel {Math.abs(diffDays(after.taken_on, before.taken_on))} dní</span>
+                    <span className="small">{weightDiff(before, after) && <b className="kg-diff">{weightDiff(before, after)}</b>} <span className="muted">za {Math.abs(diffDays(after.taken_on, before.taken_on))} dní</span></span>
                     {canShare ? <Button size="sm" icon="send" onClick={exportImage} busy={busy}>{trainer ? 'Obrázok na Instagram' : 'Uložiť / zdieľať'}</Button>
                       : <span className="small muted">🔒 Klient nedal súhlas na zdieľanie</span>}
                   </div>
@@ -174,7 +188,7 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
   );
 }
 
-export function BeforeAfterSlider({ before, after, beforeLabel, afterLabel }: { before?: string; after?: string; beforeLabel: string; afterLabel: string }) {
+export function BeforeAfterSlider({ before, after, beforeTag, afterTag }: { before?: string; after?: string; beforeTag: ReactNode; afterTag: ReactNode }) {
   const [x, setX] = useState(50);
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef(false);
@@ -189,8 +203,8 @@ export function BeforeAfterSlider({ before, after, beforeLabel, afterLabel }: { 
       onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}>
       <img src={after} alt="Po" draggable={false} />
       <img src={before} alt="Pred" draggable={false} style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
-      <span className="ba-tag l">{beforeLabel}</span>
-      <span className="ba-tag r">TERAZ · {afterLabel}</span>
+      {beforeTag}
+      {afterTag}
       <div className="ba-line" style={{ left: `${x}%` }}><span className="ba-knob">‹ ›</span></div>
       <input className="ba-range" type="range" min={0} max={100} value={x} aria-label="Posuvník pred a po" onChange={(e) => setX(Number(e.target.value))} />
     </div>
@@ -200,8 +214,15 @@ export function BeforeAfterSlider({ before, after, beforeLabel, afterLabel }: { 
 function UploadPhotoModal({ open, onClose, client, onSaved }: { open: boolean; onClose: () => void; client: Client; onSaved: () => void }) {
   const [files, setFiles] = useState<{ file: File; pose: Pose }[]>([]);
   const [date, setDate] = useState(today());
+  const [weight, setWeight] = useState('');
   const { busy, run } = useAction();
-  useEffect(() => { if (open) { setFiles([]); setDate(today()); } }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setFiles([]); setDate(today()); setWeight('');
+    // predvyplniť poslednú zapísanú váhu
+    supabase.from('body_measurements').select('weight_kg').eq('client_id', client.id).not('weight_kg', 'is', null).order('measured_on', { ascending: false }).limit(1)
+      .then(({ data }) => { const w = (data as { weight_kg: number }[] | null)?.[0]?.weight_kg; if (w != null) setWeight(String(w).replace('.', ',')); });
+  }, [open, client.id]);
   function pick(list: FileList | null) {
     const order: Pose[] = ['front', 'side', 'back'];
     setFiles(Array.from(list ?? []).slice(0, 6).map((file, i) => ({ file, pose: order[i] ?? 'other' })));
@@ -214,7 +235,7 @@ function UploadPhotoModal({ open, onClose, client, onSaved }: { open: boolean; o
         const path = `${client.trainer_id}/${client.id}/progress/${safeFileName('foto.jpg')}`;
         const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw new Error(error.message);
-        must(await supabase.from('progress_photos').insert({ trainer_id: client.trainer_id, client_id: client.id, taken_on: date, pose: f.pose, path }).select('id'));
+        must(await supabase.from('progress_photos').insert({ trainer_id: client.trainer_id, client_id: client.id, taken_on: date, pose: f.pose, path, weight_kg: parseNum(weight) }).select('id'));
       }
       return true;
     }, files.length > 1 ? 'Fotky uložené' : 'Fotka uložená');
@@ -225,10 +246,14 @@ function UploadPhotoModal({ open, onClose, client, onSaved }: { open: boolean; o
       footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>Uložiť</Button></>}>
       <div className="stack">
         <div className="tip-box small">
+          <b>Nahraj pôvodnú fotku z galérie, nie snímku obrazovky</b> (inak budú na fotke aj biele okraje a hodiny).<br />
           <b>Tip pre rovnaké fotky:</b> rovnaké miesto, rovnaké svetlo (ideálne ráno nalačno), rovnaká vzdialenosť a oblečenie. Mobil vo výške pása.
         </div>
         <Field label="Fotky (môžeš vybrať naraz spredu, z boku, zozadu)"><input type="file" accept="image/*" multiple onChange={(e) => pick(e.target.files)} /></Field>
-        <Field label="Dátum"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+        <div className="form-grid">
+          <Field label="Dátum"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Váha (kg)"><Input inputMode="decimal" placeholder="napr. 65,4" value={weight} onChange={(e) => setWeight(e.target.value)} /></Field>
+        </div>
         {files.map((f, i) => (
           <div key={i} className="row" style={{ gap: 10 }}>
             <img src={URL.createObjectURL(f.file)} alt="" style={{ width: 52, height: 68, objectFit: 'cover', borderRadius: 8 }} />
@@ -273,9 +298,10 @@ async function composeBeforeAfter(before: ProgressPhoto, after: ProgressPhoto, n
   };
   tag('PRED', pad + cw / 2, 'rgba(0,0,0,.65)'); tag('PO', pad * 2 + cw * 1.5, '#c5f135');
   g.fillStyle = '#9aa3b2'; g.font = '600 30px Inter, system-ui, sans-serif';
-  g.fillText(fmtDate(before.taken_on, true), pad + cw / 2, H - bottom + 48);
-  g.fillText(fmtDate(after.taken_on, true), pad * 2 + cw * 1.5, H - bottom + 48);
+  g.fillText(lbl(before), pad + cw / 2, H - bottom + 48);
+  g.fillText(lbl(after), pad * 2 + cw * 1.5, H - bottom + 48);
   g.fillStyle = '#c5f135'; g.font = '800 30px Inter, system-ui, sans-serif';
-  g.fillText(`${Math.abs(diffDays(after.taken_on, before.taken_on))} dní práce · Coach Mario`, W / 2, H - 22);
+  const wd = weightDiff(before, after);
+  g.fillText(`${wd ? wd + ' · ' : ''}${Math.abs(diffDays(after.taken_on, before.taken_on))} dní práce · Coach Mario`, W / 2, H - 22);
   return new Promise((res, rej) => cv.toBlob((x) => (x ? res(x) : rej(new Error('Obrázok sa nepodarilo vytvoriť.'))), 'image/jpeg', 0.9));
 }

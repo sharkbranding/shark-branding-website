@@ -15,7 +15,9 @@ function png(r, g, b, w = 30, h = 40) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; const shade = y < h * 0.25 ? 1.15 : 1; raw[o] = Math.min(255, r * shade); raw[o + 1] = Math.min(255, g * shade); raw[o + 2] = Math.min(255, b * shade); }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-const imgFor = (path) => (path.includes('after') || path.endsWith('2.jpg') ? png(90, 160, 120) : png(170, 110, 90));
+import { readFileSync, existsSync } from 'node:fs';
+const demo = (path) => { const d = process.env.DEMO_IMG_DIR; const f = d && `${d}/${path.split('/').pop().replace('.jpg', '.png')}`; return f && existsSync(f) ? readFileSync(f) : null; };
+const imgFor = (path) => demo(path) ?? (path.includes('after') || path.endsWith('2.jpg') ? png(90, 160, 120) : png(170, 110, 90));
 export function createMock(tables, rpc = {}) {
   const writes = [];
   const match = (row, key, raw) => {
