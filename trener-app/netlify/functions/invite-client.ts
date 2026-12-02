@@ -11,7 +11,7 @@ const json = (status: number, body: unknown) =>
 
 export default async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json(405, { error: 'Povolená je iba metóda POST.' });
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_DATABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return json(500, { error: 'Server nemá nastavené SUPABASE_URL a SUPABASE_SERVICE_ROLE_KEY.' });
 

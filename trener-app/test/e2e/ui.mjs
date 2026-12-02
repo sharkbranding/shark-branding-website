@@ -16,7 +16,7 @@ const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return i
 const TODAY = iso(new Date());
 const MONDAY = addDays(TODAY, -((new Date().getDay() + 6) % 7));
 
-const TRAINER = { id: '00000000-0000-0000-0000-0000000000t1', email: 'trener@demo.sk' };
+const TRAINER = { id: '00000000-0000-0000-0000-0000000000t1', email: 'mario@demo.sk' };
 const CLIENT_USER = { id: '00000000-0000-0000-0000-0000000000c1', email: 'jana@demo.sk' };
 
 function fixtures() {
@@ -54,7 +54,7 @@ function fixtures() {
       { id: 'i3', meal_id: 'm1', food_id: 'f-alm', grams: 20, state: 'raw', position: 2, note: null, substitute_food_id: null, substitute_grams: null },
     ] }] }];
   return {
-    profiles: [{ id: TRAINER.id, role: 'trainer', full_name: 'Tomáš Tréner', email: TRAINER.email }, { id: CLIENT_USER.id, role: 'client', full_name: 'Jana Horváthová', email: CLIENT_USER.email }],
+    profiles: [{ id: TRAINER.id, role: 'trainer', full_name: 'Mario', email: TRAINER.email }, { id: CLIENT_USER.id, role: 'client', full_name: 'Jana Horváthová', email: CLIENT_USER.email }],
     clients: [client], exercises, training_plans: [plan], plan_workouts: workouts, workout_exercises: workouts.flatMap((w) => w.exercises),
     workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
     foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [], checkins: [], messages: [], package_usage: [], payments: [], client_notes: [], message_templates: [], comments: [],
@@ -70,13 +70,13 @@ await new Promise((res, rej) => {
 
 const browser = await chromium.launch();
 const results = [];
-async function scenario(name, user, viewport, fn) {
-  const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava' });
+async function scenario(name, user, viewport, fn, colorScheme = 'light') {
+  const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava', colorScheme, ...(viewport.width < 500 ? { isMobile: true, hasTouch: true } : {}) });
   const mock = createMock(fixtures(), {
     shift_workouts: () => 2,
   });
   await ctx.route('http://localhost:54321/**', mock.handle);
-  await ctx.addInitScript(sessionScript(user));
+  if (user) await ctx.addInitScript(sessionScript(user));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -164,6 +164,36 @@ await scenario('klient na mobile zapíše tréning', CLIENT_USER, { width: 390, 
 await scenario('klient nevidí zónu trénera', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/t/klienti`);
   await page.waitForURL(`${BASE}/k`);
+});
+
+await scenario('prihlasovacia obrazovka', null, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/prihlasenie`);
+  await page.getByText('Mario · osobný tréner').waitFor();
+  await page.getByRole('button', { name: 'Prihlásiť sa' }).waitFor();
+  assert.equal(await page.getByText('Registrácia trénera').count(), 0, 'registrácia trénerov má byť skrytá');
+});
+
+await scenario('mobilná aplikácia trénera', TRAINER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/t`);
+  await page.getByText('na vybavenie').waitFor();
+  await page.locator('.bottom-nav').getByRole('button', { name: 'Viac' }).click();
+  await page.getByText('Platby a balíky').waitFor();
+  await page.getByText('Knižnica cvikov, potravín a šablón').click();
+  await page.waitForURL(`${BASE}/t/kniznica`);
+  await page.locator('.bottom-nav').getByRole('link', { name: 'Klienti' }).click();
+  await page.getByText('Jana Horváthová').first().click();
+  await page.waitForURL(/\/t\/klienti\/cl1/);
+  await page.getByText('Citlivé kríže').waitFor();
+}, 'dark');
+
+await scenario('manifest a inštalovateľnosť', null, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/prihlasenie`);
+  const m = await (await page.request.get(`${BASE}/manifest.webmanifest`)).json();
+  assert.equal(m.short_name, 'Mario');
+  assert.equal(m.display, 'standalone');
+  assert.ok(m.icons.some((i) => i.sizes === '512x512'));
+  const sw = await page.request.get(`${BASE}/sw.js`);
+  assert.equal(sw.status(), 200);
 });
 
 await browser.close();

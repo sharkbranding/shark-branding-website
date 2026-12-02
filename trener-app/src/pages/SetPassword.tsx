@@ -26,8 +26,9 @@ export default function SetPassword() {
   }
   return (
     <div className="auth-wrap">
-      <form className="card auth-card" onSubmit={submit}>
-        <div className="card-body stack">
+      <div className="auth-hero"><h1>Vitaj!<br /><em>Nastav si heslo.</em></h1></div>
+      <form className="auth-card" onSubmit={submit}>
+        <div className="stack">
           <h2>Nastavenie hesla</h2>
           {!session ? <p className="muted">Odkaz je neplatný alebo vypršal. Požiadajte trénera o novú pozvánku.</p> : <>
             <p className="muted">Vitajte! Zvoľte si heslo, ktorým sa budete prihlasovať.</p>

@@ -51,8 +51,8 @@ create or replace function public.seed_demo_trainer(p_trainer uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_plan uuid; v_w uuid; v_mp uuid; v_day uuid; v_meal uuid; v_rec uuid;
 begin
-  update public.profiles set full_name = coalesce(full_name, 'Tomáš Tréner') where id = p_trainer;
-  insert into public.trainer_settings (trainer_id, business_name) values (p_trainer, 'Tomáš Tréner – Fitness')
+  update public.profiles set full_name = coalesce(full_name, 'Mario') where id = p_trainer;
+  insert into public.trainer_settings (trainer_id, business_name) values (p_trainer, 'Mario – osobný tréner')
   on conflict (trainer_id) do update set business_name = excluded.business_name;
 
   -- vlastný cvik

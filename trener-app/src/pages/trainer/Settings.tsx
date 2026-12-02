@@ -3,6 +3,7 @@ import { useAuth } from '../../lib/auth';
 import { supabase, must } from '../../lib/supabase';
 import { parseNum } from '../../lib/format';
 import type { TrainerSettings } from '../../lib/types';
+import { callFunction } from '../../lib/api';
 import { Button, Card, Checkbox, Field, Input, PageHeader, Spinner, useAction } from '../../components/ui';
 
 export default function Settings() {
@@ -39,6 +40,12 @@ export default function Settings() {
             <Field label="Meno"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Názov podnikania"><Input value={s.business_name ?? ''} onChange={(e) => setS({ ...s, business_name: e.target.value })} /></Field>
             <Field label="E-mail"><Input value={profile?.email ?? ''} disabled /></Field>
+          </div>
+        </Card>
+        <Card title="Ukážkové dáta">
+          <div className="stack">
+            <p className="small muted">Pridá ukážkových klientov: Peter (osobné tréningy – balík, termíny, platby) a Jana (online koučing – jedálniček, check-iny), ďalších dvoch klientov bez účtu, šablóny, recepty a šablóny správ. Do klientskej zóny sa dá prihlásiť ako peter@demo.sk alebo jana@demo.sk, heslo Demo1234!.</p>
+            <Button icon="plus" busy={busy} onClick={() => run(async () => { await callFunction('seed-demo', {}); }, 'Ukážkové dáta nahraté')}>Nahrať ukážkové dáta</Button>
           </div>
         </Card>
         <Card title="Pravidlá upozornení na prehľade">

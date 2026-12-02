@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { useLoad } from '../../lib/hooks';
 import { ATTENTION_LABEL, loadOverview, type AttentionKind } from '../../lib/overview';
 import { COOP_LABEL, STATUS_LABEL } from '../../lib/labels';
-import { Avatar, Badge, Card, Empty, ErrorBox, Input, LinkButton, PageHeader, Select, Spinner } from '../../components/ui';
+import { Avatar, Badge, Empty, ErrorBox, Icon, Input, LinkButton, PageHeader, Select, Spinner } from '../../components/ui';
 import type { ClientStatus, Cooperation } from '../../lib/types';
 
 export default function Clients() {
@@ -32,53 +32,58 @@ export default function Clients() {
 
   if (loading && !data) return <Spinner />;
   if (!data) return <ErrorBox error={error} />;
+  const chip = <T extends string>(value: T, cur: T, set: (v: T) => void, label: string) =>
+    <button key={label} className={`chip ${cur === value ? 'active' : ''}`} onClick={() => set(value)}>{label}</button>;
   return (
     <div>
       <PageHeader title="Klienti" subtitle={`${data.clients.filter((c) => c.status === 'active').length} aktívnych`} actions={<LinkButton to="/t/klienti/novy" variant="primary" icon="plus">Pridať klienta</LinkButton>} />
-      <Card>
-        <div className="form-grid" style={{ marginBottom: 12 }}>
-          <Input placeholder="Hľadať meno, e-mail, cieľ…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | 'all')}>
+      <div className="stack" style={{ marginBottom: 16 }}>
+        <div className="search"><Icon name="search" /><Input placeholder="Hľadať meno, e-mail, cieľ…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="chips">
+          {chip('all', att, setAtt, 'Všetci')}
+          {chip('any', att, setAtt, '⚡ Vyžaduje pozornosť')}
+          {chip('all' as Cooperation | 'all', coop, setCoop, 'Každá spolupráca')}
+          {(Object.keys(COOP_LABEL) as Cooperation[]).map((k) => chip(k, coop, setCoop, COOP_LABEL[k]))}
+        </div>
+        <div className="row">
+          <Select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | 'all')} style={{ maxWidth: 200 }}>
             <option value="all">Všetky stavy</option>
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
-          <Select value={coop} onChange={(e) => setCoop(e.target.value as Cooperation | 'all')}>
-            <option value="all">Všetky typy spolupráce</option>
-            {Object.entries(COOP_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </Select>
-          <Select value={att} onChange={(e) => setAtt(e.target.value as AttentionKind | 'any' | 'all')}>
+          <Select value={att} onChange={(e) => setAtt(e.target.value as AttentionKind | 'any' | 'all')} style={{ maxWidth: 240 }}>
             <option value="all">Pozornosť: všetci</option>
             <option value="any">Vyžaduje pozornosť</option>
             {Object.entries(ATTENTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         </div>
-        {list.length === 0 ? <Empty>Žiadny klient nezodpovedá filtru.</Empty> : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th>Klient</th><th className="hide-mobile">Spolupráca</th><th>Stav</th><th>Pozornosť</th></tr></thead>
-              <tbody>
-                {list.map((c) => {
-                  const a = data.byClient.get(c.id) ?? [];
-                  return (
-                    <tr key={c.id} className="clickable" onClick={() => nav(`/t/klienti/${c.id}`)}>
-                      <td>
-                        <div className="row" style={{ flexWrap: 'nowrap' }}>
-                          <Avatar name={c.full_name} size={32} />
-                          <div><Link to={`/t/klienti/${c.id}`} onClick={(e) => e.stopPropagation()}><b>{c.full_name}</b></Link>
-                            <div className="small muted">{c.goal ?? c.email ?? ''}</div></div>
-                        </div>
-                      </td>
-                      <td className="hide-mobile">{COOP_LABEL[c.cooperation]}{!c.user_id && <div className="small muted">bez účtu</div>}</td>
-                      <td><Badge tone={c.status === 'active' ? 'green' : c.status === 'paused' ? 'amber' : 'gray'}>{STATUS_LABEL[c.status]}</Badge></td>
-                      <td><div className="row">{[...new Set(a.map((x) => x.kind))].map((k) => <Badge key={k} tone={k === 'payment_overdue' || k === 'missed_workouts' ? 'red' : k === 'message' || k === 'checkin_new' ? 'blue' : 'amber'}>{ATTENTION_LABEL[k]}</Badge>)}</div></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      </div>
+      {list.length === 0 ? <Empty>Žiadny klient nezodpovedá filtru.</Empty> : (
+        <div className="tile-list">
+          {list.map((c) => {
+            const a = data.byClient.get(c.id) ?? [];
+            const kinds = [...new Set(a.map((x) => x.kind))];
+            return (
+              <div key={c.id} className="tile" role="button" onClick={() => nav(`/t/klienti/${c.id}`)}>
+                <Avatar name={c.full_name} size={48} />
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="row-between" style={{ flexWrap: 'nowrap' }}>
+                    <span className="title">{c.full_name}</span>
+                    {c.status !== 'active' && <Badge tone={c.status === 'paused' ? 'amber' : 'gray'}>{STATUS_LABEL[c.status]}</Badge>}
+                  </div>
+                  <div className="meta">{COOP_LABEL[c.cooperation]}{c.goal ? ` · ${c.goal}` : ''}</div>
+                  {kinds.length > 0 && (
+                    <div className="row" style={{ marginTop: 6, gap: 4 }}>
+                      {kinds.slice(0, 3).map((k) => <Badge key={k} tone={k === 'payment_overdue' || k === 'missed_workouts' ? 'red' : k === 'message' || k === 'checkin_new' ? 'blue' : 'amber'}>{ATTENTION_LABEL[k]}</Badge>)}
+                      {kinds.length > 3 && <Badge>+{kinds.length - 3}</Badge>}
+                    </div>
+                  )}
+                </div>
+                <Icon name="arrow" size={16} className="muted" />
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -24,7 +24,7 @@ let trainer: string; let clientUser: string; let clientId: string; let planId: s
 
 beforeAll(async () => {
   await db.connect();
-  trainer = (await db.query(`insert into auth.users (email, raw_user_meta_data) values ('flow.trener@test.sk', '{"role":"trainer"}') returning id`)).rows[0].id;
+  trainer = (await db.query(`insert into auth.users (email, raw_user_meta_data, raw_app_meta_data) values ('flow.trener@test.sk', '{}', '{"role":"trainer"}') returning id`)).rows[0].id;
   await db.query('select seed_demo_trainer($1)', [trainer]);
 });
 afterAll(async () => { await db.end(); });

@@ -15,8 +15,8 @@ const ids = {} as Ids;
 
 async function createUser(email: string, role: 'trainer' | 'client', name: string) {
   const r = await db.query(
-    `insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`,
-    [email, JSON.stringify({ role, full_name: name })]);
+    `insert into auth.users (email, raw_user_meta_data, raw_app_meta_data) values ($1, $2, $3) returning id`,
+    [email, JSON.stringify({ full_name: name }), JSON.stringify(role === 'trainer' ? { role } : {})]);
   return r.rows[0].id as string;
 }
 
@@ -60,8 +60,8 @@ const CLIENT_TABLES = ['client_notes', 'intake_forms', 'training_plans', 'workou
 
 beforeAll(async () => {
   await db.connect();
-  ids.trainer = await createUser('trener@demo.sk', 'trainer', 'Tomáš Tréner');
-  ids.trainer2 = await createUser('iny.trener@demo.sk', 'trainer', 'Iný Tréner');
+  ids.trainer = await createUser('mario@demo.sk', 'trainer', 'Mario');
+  ids.trainer2 = await createUser('iny.mario@demo.sk', 'trainer', 'Iný Tréner');
   ids.peterUser = await createUser('peter@demo.sk', 'client', 'Peter Novák');
   ids.janaUser = await createUser('jana@demo.sk', 'client', 'Jana Horváthová');
   ids.evaUser = await createUser('eva@demo.sk', 'client', 'Eva (iný tréner)');
@@ -75,6 +75,19 @@ beforeAll(async () => {
 });
 
 afterAll(async () => { await db.end(); });
+
+describe('registrácia', () => {
+  it('bežnou registráciou sa už nikto nestane trénerom, ani keď si to zapíše do údajov', async () => {
+    const id = (await db.query(`insert into auth.users (email, raw_user_meta_data) values ('hacker@x.sk', '{"role":"trainer"}') returning id`)).rows[0].id;
+    const p = await db.query('select role from profiles where id = $1', [id]);
+    expect(p.rows[0].role).toBe('client');
+    await as(id, async (q) => {
+      expect((await q('select * from clients')).rowCount).toBe(0);
+      await expectDenied(q(`insert into clients (trainer_id, full_name) values ($1, 'x')`, [id]));
+    });
+    await as(null, async (q) => { expect((await q('select trainer_exists() t')).rows[0].t).toBe(true); });
+  });
+});
 
 describe('ukážkové dáta', () => {
   it('vytvorí oddelené dáta pre osobné tréningy a online koučing', async () => {

@@ -56,10 +56,10 @@ function Home() {
 export default function App() {
   if (!isConfigured) {
     return (
-      <div className="auth-wrap"><div className="card auth-card"><div className="card-body">
+      <div className="auth-wrap"><div className="auth-card">
         <h2>Chýba konfigurácia</h2>
         <p className="muted">Nastavte premenné prostredia <code>VITE_SUPABASE_URL</code> a <code>VITE_SUPABASE_ANON_KEY</code> (pozri README).</p>
-      </div></div></div>
+      </div></div>
     );
   }
   return (

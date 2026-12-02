@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { BRAND } from '../lib/brand';
 import { supabase, translateError } from '../lib/supabase';
 import { Button, ErrorBox, Field, Input } from '../components/ui';
 
@@ -10,6 +11,9 @@ export default function Register() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [allowed, setAllowed] = useState<boolean | null>(BRAND.allowSignup ? true : null);
+  useEffect(() => { if (!BRAND.allowSignup) supabase.rpc('trainer_exists').then(({ data, error }) => setAllowed(!error && data === false)); }, []);
+  if (allowed === false) return <Navigate to="/prihlasenie" replace />;
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (password.length < 8) { setError('Heslo musí mať aspoň 8 znakov.'); return; }
@@ -24,9 +28,10 @@ export default function Register() {
   }
   return (
     <div className="auth-wrap">
-      <form className="card auth-card" onSubmit={submit}>
-        <div className="card-body stack">
-          <h2>Registrácia trénera</h2>
+      <div className="auth-hero"><h1>Prvé nastavenie<br /><em>účet trénera</em></h1><p>Tento účet bude spravovať klientov, plány a platby.</p></div>
+      <form className="auth-card" onSubmit={submit}>
+        <div className="stack">
+          <h2>Registrácia</h2>
           {done ? <div className="info-box">Skontrolujte e-mail a potvrďte registráciu.</div> : <>
             <ErrorBox error={error} />
             <Field label="Meno a priezvisko"><Input required value={name} onChange={(e) => setName(e.target.value)} /></Field>

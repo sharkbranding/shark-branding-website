@@ -6,7 +6,7 @@ import { useLoad } from '../../lib/hooks';
 import { addMonths, fmtDate, monthEnd, monthLabel, monthStart, today } from '../../lib/dates';
 import { eur } from '../../lib/format';
 import type { PackageUsage, Payment } from '../../lib/types';
-import { Button, Card, Empty, PageHeader, Spinner, useAction } from '../../components/ui';
+import { Avatar, Button, Card, Empty, PageHeader, Spinner, useAction } from '../../components/ui';
 import { PaymentModal, PaymentStatusBadge } from '../../components/forms';
 
 export default function Payments() {
@@ -34,22 +34,21 @@ export default function Payments() {
     await run(async () => { must(await supabase.from('payments').update({ status: 'paid', paid_on: today() }).eq('id', p.id).select('id')); await reload(); }, 'Označené ako uhradené');
   }
   const table = (list: Payment[]) => (
-    <div className="table-wrap">
-      <table className="table">
-        <thead><tr><th>Klient</th><th>Popis</th><th className="right">Suma</th><th className="hide-mobile">Splatnosť</th><th>Stav</th><th></th></tr></thead>
-        <tbody>
-          {list.map((p) => (
-            <tr key={p.id} className="clickable" onClick={() => setEdit(p)}>
-              <td><Link to={`/t/klienti/${p.client_id}/platby`} onClick={(e) => e.stopPropagation()}>{name(p.client_id)}</Link></td>
-              <td>{p.description ?? '–'}{p.period_month && <div className="small muted">{monthLabel(p.period_month)}</div>}</td>
-              <td className="right nowrap"><b>{eur(p.amount_eur)}</b></td>
-              <td className="hide-mobile">{fmtDate(p.due_date)}</td>
-              <td><PaymentStatusBadge p={p} /></td>
-              <td>{p.status === 'unpaid' && <Button size="sm" onClick={(e) => { e.stopPropagation(); void markPaid(p); }}>Uhradené</Button>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="list">
+      {list.map((p) => (
+        <div key={p.id} className="list-item" role="button" style={{ cursor: 'pointer' }} onClick={() => setEdit(p)}>
+          <Avatar name={name(p.client_id)} size={40} />
+          <div className="grow" style={{ minWidth: 0 }}>
+            <div className="title">{name(p.client_id)}</div>
+            <div className="meta">{p.description ?? 'Platba'}{p.period_month ? ` · ${monthLabel(p.period_month)}` : ''} · splatné {fmtDate(p.due_date)}</div>
+            <div style={{ marginTop: 4 }}><PaymentStatusBadge p={p} /></div>
+          </div>
+          <div className="stack-sm" style={{ alignItems: 'flex-end' }}>
+            <b style={{ fontSize: '1.05rem' }}>{eur(p.amount_eur)}</b>
+            {p.status === 'unpaid' && <Button size="sm" variant="primary" onClick={(e) => { e.stopPropagation(); void markPaid(p); }}>Uhradené</Button>}
+          </div>
+        </div>
+      ))}
     </div>
   );
   return (
@@ -72,12 +71,14 @@ export default function Payments() {
         <Card title="Uhradené v mesiaci">{data.paid.length ? table(data.paid) : <Empty>Žiadne úhrady.</Empty>}</Card>
         <Card title="Aktívne balíky tréningov">
           {data.packages.length === 0 ? <Empty>Žiadne aktívne balíky.</Empty> : (
-            <table className="table"><thead><tr><th>Klient</th><th>Balík</th><th className="right">Využité</th><th className="right">Zostáva</th><th className="hide-mobile">Platnosť</th></tr></thead>
-              <tbody>{data.packages.map((p) => (
-                <tr key={p.id}><td><Link to={`/t/klienti/${p.client_id}/platby`}>{name(p.client_id)}</Link></td><td>{p.name}</td>
-                  <td className="right">{p.sessions_used}/{p.sessions_total}</td><td className="right"><b style={{ color: (p.sessions_left ?? 0) <= 2 ? 'var(--red)' : undefined }}>{p.sessions_left}</b></td>
-                  <td className="hide-mobile">{p.valid_until ? `do ${fmtDate(p.valid_until)}` : '–'}</td></tr>
-              ))}</tbody></table>
+            <div className="list">{data.packages.map((p) => (
+              <Link key={p.id} to={`/t/klienti/${p.client_id}/platby`} className="list-item">
+                <Avatar name={name(p.client_id)} size={40} />
+                <div className="grow"><div className="title">{name(p.client_id)}</div><div className="meta">{p.name}{p.valid_until ? ` · do ${fmtDate(p.valid_until)}` : ''}</div>
+                  <div className="progress"><span style={{ width: `${(p.sessions_used / (p.sessions_total || 1)) * 100}%` }} /></div></div>
+                <div className="right"><b style={{ fontSize: '1.2rem', color: (p.sessions_left ?? 0) <= 2 ? 'var(--red)' : undefined }}>{p.sessions_left}</b><div className="meta">zostáva</div></div>
+              </Link>
+            ))}</div>
           )}
         </Card>
       </div>

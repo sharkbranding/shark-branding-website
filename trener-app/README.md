@@ -1,77 +1,44 @@
-# Tréner – aplikácia pre osobného trénera
+# Mario · mobilná aplikácia osobného trénera
 
-Slovenská webová aplikácia na správu klientov, individuálnych tréningových plánov, jedálničkov, check-inov, pokroku, termínov a platieb. Funguje pre osobné tréningy aj online koučing.
+Mobilná aplikácia (PWA – inštaluje sa na plochu telefónu, beží na celej obrazovke ako bežná aplikácia) pre trénera **Maria** a jeho klientov: klienti, tréningové plány, jedálničky, check-iny, pokrok, termíny, balíky, platby a správy. Funguje aj na počítači, kde je pohodlnejšia tvorba plánov.
 
-- **Tréner** (počítač aj mobil): Prehľad · Klienti · Kalendár · Knižnica · Správy · Platby
-- **Klient** (mobilná zóna): dnešný tréning, jedlá, termín, check-in, zápis tréningu, recepty, pokrok, správy
+Beží na **Netlify** (aplikácia) a **Supabase** (databáza, prihlasovanie, súkromné fotky a videá).
 
-Technológie: React + Vite (TypeScript) na **Netlify**, databáza, prihlasovanie a súkromné úložisko v **Supabase**. Prístup k dátam sa kontroluje na serveri cez Row Level Security (RLS).
+## Spustenie – bez programovania
 
-## Inštalácia
+### 1. Supabase (asi 3 minúty)
+1. Na [supabase.com](https://supabase.com) vytvor nový projekt.
+2. Otvor **SQL Editor → New query**, vlož celý obsah súboru **`trener-app/supabase/setup.sql`** a klikni **Run**. To je celé nastavenie databázy.
+3. V **Project Settings → API** si nechaj otvorené: *Project URL*, kľúč *anon public* a kľúč *service_role* (ten je tajný).
 
-### 1. Supabase
+### 2. Netlify (asi 3 minúty)
+1. **Add new site → Import an existing project → GitHub** a vyber tento repozitár.
+2. Do poľa **Base directory** napíš `trener-app` (ostatné sa nastaví samo zo súboru `netlify.toml`).
+3. Do **Environment variables** pridaj tri hodnoty zo Supabase:
 
-1. Vytvorte projekt na [supabase.com](https://supabase.com).
-2. Spustite migrácie v poradí podľa názvu (SQL Editor, alebo `supabase link` + `supabase db push`):
-   ```
-   supabase/migrations/20261201000001_schema.sql      – tabuľky
-   supabase/migrations/20261201000002_security.sql    – RLS, triggery, vytváranie profilov
-   supabase/migrations/20261201000003_functions.sql   – kopírovanie, presuny, prepočty
-   supabase/migrations/20261201000004_storage.sql     – súkromný bucket „media“
-   supabase/migrations/20261201000005_library.sql     – spoločná knižnica cvikov a potravín
-   supabase/migrations/20261201000006_demo.sql        – funkcie pre ukážkové dáta
-   supabase/migrations/20261201000007_realtime.sql    – správy v reálnom čase
-   ```
-3. **Authentication → URL Configuration**: *Site URL* = adresa na Netlify, do *Redirect URLs* pridajte `https://VASA-ADRESA/nastavit-heslo`.
-4. Pre ostrú prevádzku nastavte vlastné SMTP (Authentication → Emails), aby odchádzali pozvánky klientom. Šablóny e-mailov môžete preložiť do slovenčiny.
-5. Ak nechcete, aby sa mohli registrovať ďalší tréneri, po vytvorení svojho účtu vypnite *Allow new users to sign up* (pozvánky klientom fungujú aj tak).
+   | Názov | Hodnota |
+   |---|---|
+   | `SUPABASE_URL` | Project URL |
+   | `SUPABASE_ANON_KEY` | anon public |
+   | `SUPABASE_SERVICE_ROLE_KEY` | service_role (tajný – vidí ho iba server) |
 
-### 2. Netlify
+   (Ak namiesto toho na Netlify pripojíš rozšírenie *Supabase*, aplikácia vie použiť aj ním nastavené premenné.)
+4. **Deploy**. Hotovo.
 
-1. Pripojte repozitár, **Base directory** nastavte na `trener-app` (zvyšok je v `netlify.toml`).
-2. Premenné prostredia (Site settings → Environment variables):
+### 3. Prvé spustenie
+1. V Supabase v **Authentication → URL Configuration** nastav *Site URL* na adresu z Netlify a do *Redirect URLs* pridaj `https://TVOJA-ADRESA/nastavit-heslo` (aby fungovali pozvánky klientom).
+2. Otvor aplikáciu – prihlasovacia obrazovka ponúkne **Prvé spustenie**. Prvý vytvorený účet je automaticky tréner (Mario). Každý ďalší sa už trénerom stať nemôže.
+3. Voliteľne: **Nastavenia → Nahrať ukážkové dáta**. Pridá oddelené ukážky pre osobné tréningy (Peter) a online koučing (Jana); do klientskej zóny sa dá prihlásiť ako `peter@demo.sk` / `jana@demo.sk`, heslo `Demo1234!`.
+4. Na telefóne otvor adresu a zvoľ **Pridať na plochu** (iPhone: Safari → Zdieľať; Android: Inštalovať aplikáciu).
 
-   | Premenná | Hodnota | Kde sa používa |
-   |---|---|---|
-   | `VITE_SUPABASE_URL` | URL projektu | frontend |
-   | `VITE_SUPABASE_ANON_KEY` | anon (verejný) kľúč | frontend |
-   | `SUPABASE_URL` | URL projektu | funkcia pozvánok |
-   | `SUPABASE_SERVICE_ROLE_KEY` | service_role kľúč – **tajný** | iba funkcia `invite-client` |
-   | `SITE_URL` | napr. `https://trener.netlify.app` | odkaz v pozvánke |
+Pre ostrú prevádzku odporúčame v Supabase nastaviť vlastné SMTP (Authentication → Emails), lebo bezplatné odosielanie e-mailov má nízky limit.
 
-   Service role kľúč nikdy nedávajte do premennej s prefixom `VITE_`.
-
-### 3. Ukážkové dáta (voliteľné)
-
-```bash
-cd trener-app
-npm install
-SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run seed:demo
-```
-
-Vytvorí účty (heslo `Demo1234!`, zmeníte cez `DEMO_PASSWORD`):
-
-| Účet | Čo obsahuje |
-|---|---|
-| `trener@demo.sk` | tréner so šablónami plánov a jedálnička, receptami, šablónami správ |
-| `peter@demo.sk` | **osobné tréningy** – balík 10 tréningov, termíny (aj neúčasť), platby, plán so zápismi; bez jedálnička a check-inov. K tomu klient Martin Kováč (bez účtu, pozastavený, neuhradená platba). |
-| `jana@demo.sk` | **online koučing** – plán horná/dolná, zverejnený jedálniček (tréningový a voľný deň), 4 check-iny (posledný čaká na vyhodnotenie), alergia na orechy, 2 vynechané tréningy, neprečítané správy. K tomu klientka Lucia Bieliková (bez účtu, oneskorený check-in, plán končí). |
-
-Všetky dátumy sú relatívne k dňu spustenia, takže prehľad trénera má hneď čo zobraziť.
-
-### Lokálny vývoj
-
-```bash
-cp .env.example .env.local   # doplňte VITE_SUPABASE_URL a VITE_SUPABASE_ANON_KEY
-npm install
-npm run dev                  # http://localhost:5173
-npx netlify dev              # ak chcete skúšať aj funkciu pozvánok
-```
+Pre vývojárov: migrácie sú aj jednotlivo v `supabase/migrations/` (`setup.sql` sa z nich generuje cez `npm run build:sql`), lokálne spustenie `npm install && npm run dev` s premennými z `.env.example`, ukážkové dáta aj cez `npm run seed:demo`. Meno trénera v aplikácii sa dá zmeniť premennou `VITE_BRAND_NAME`.
 
 ## Ako to funguje
 
 ### Účty a prístup
-- Tréner sa registruje sám (`/registracia`), klient dostane pozvánku e-mailom. Pozvánku posiela Netlify funkcia `netlify/functions/invite-client.ts`: overí trénera, overí, že klient mu patrí, vytvorí účet a sprístupní vstupný dotazník.
+- Prvý účet je tréner, klient dostane pozvánku e-mailom. Pozvánku posiela Netlify funkcia `netlify/functions/invite-client.ts`: overí trénera, overí, že klient mu patrí, vytvorí účet a sprístupní vstupný dotazník.
 - Klienta je možné založiť aj bez pozvánky (napr. osobné tréningy bez aplikácie).
 - RLS: tréner vidí iba riadky s `trainer_id = auth.uid()` a pri zápise sa kontroluje aj vlastníctvo nadradeného záznamu (klient, plán, deň…). Klient vidí iba vlastné riadky, **zverejnené** plány a iba **sprístupnené moduly** – aj vypnutý modul je skrytý priamo v databáze.
 - Interné poznámky (`client_notes`) a platby sú len pre trénera. Klient nemôže meniť odpoveď trénera pri check-ine ani zadanie tréningu.
@@ -105,7 +72,7 @@ npx netlify dev              # ak chcete skúšať aj funkciu pozvánok
 
 ```bash
 npm test          # logika výživy, check-inov, upozornení (Vitest)
-npm run test:db   # RLS a databázové funkcie na skutočnom PostgreSQL (potrebuje lokálny PostgreSQL 15+)
+npm run test:db   # RLS a databázové funkcie na skutočnom PostgreSQL – aplikuje presne supabase/setup.sql
 npm run test:ui   # UI v prehliadači (Playwright) proti napodobenému Supabase API
 ```
 

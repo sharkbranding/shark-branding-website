@@ -13,5 +13,14 @@ $RUN "$PGBIN/pg_ctl" -D "$DATA" -o "-p $PORT -k /tmp -c timezone=Europe/Bratisla
 trap '$RUN "$PGBIN/pg_ctl" -D "$DATA" stop -m fast >/dev/null; rm -rf "$DATA"' EXIT
 PSQL="psql -q -v ON_ERROR_STOP=1 -h /tmp -p $PORT -U postgres -d postgres"
 $PSQL -f test/db/supabase-shim.sql
-for f in supabase/migrations/*.sql; do $PSQL -f "$f"; done
+$PSQL -f supabase/setup.sql   # ten istý súbor, ktorý sa vkladá do Supabase
+# prvý registrovaný účet (bez akýchkoľvek údajov) sa stane trénerom
+$PSQL -c "do \$\$ declare v uuid; r text; begin
+  if public.trainer_exists() then raise exception 'trainer_exists má byť false'; end if;
+  insert into auth.users (email) values ('prvy@test.sk') returning id into v;
+  select role into r from public.profiles where id = v;
+  if r <> 'trainer' then raise exception 'prvý účet nie je tréner: %', r; end if;
+  delete from auth.users where id = v; delete from public.profiles where id = v;
+  raise notice 'OK: prvý účet = tréner';
+end \$\$;"
 TEST_DATABASE_URL="postgres://postgres@localhost:$PORT/postgres" npx vitest run --config vitest.db.config.ts

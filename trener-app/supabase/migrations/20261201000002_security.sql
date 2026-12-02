@@ -130,9 +130,19 @@ $$;
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-  v_role text := coalesce(new.raw_user_meta_data->>'role', 'trainer');
+  v_role text;
 begin
-  if v_role not in ('trainer','client') then v_role := 'trainer'; end if;
+  -- Trénerom sa stane iba prvý registrovaný účet, alebo účet, ktorému rolu trénera
+  -- nastaví administrátor (app_metadata sa nedá nastaviť pri bežnej registrácii).
+  -- Každý ďalší účet je klient – bez prepojenia so záznamom klienta nevidí nič.
+  perform pg_advisory_xact_lock(hashtext('handle_new_user'));
+  if coalesce(new.raw_app_meta_data->>'role', '') = 'trainer' then
+    v_role := 'trainer';
+  elsif not exists (select 1 from public.profiles where role = 'trainer') then
+    v_role := 'trainer';
+  else
+    v_role := 'client';
+  end if;
   insert into public.profiles (id, role, full_name, email)
   values (new.id, v_role, new.raw_user_meta_data->>'full_name', new.email)
   on conflict (id) do nothing;
@@ -141,6 +151,12 @@ begin
   end if;
   return new;
 end $$;
+
+-- Či už existuje tréner (prihlasovacia obrazovka ponúkne prvé nastavenie)
+create or replace function public.trainer_exists() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where role = 'trainer')
+$$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
@@ -455,3 +471,4 @@ grant select on public.package_usage to authenticated;
 grant all on all tables in schema public to service_role;
 
 revoke execute on all functions in schema public from anon;
+grant execute on function public.trainer_exists() to anon, authenticated;
