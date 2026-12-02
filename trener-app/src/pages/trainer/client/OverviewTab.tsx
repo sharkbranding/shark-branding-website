@@ -9,6 +9,7 @@ import { Badge, Button, Card, Empty, Icon, Modal, Textarea, useAction } from '..
 import { ClientForm, type ClientDraft } from '../../../components/ClientForm';
 import { planEndDate } from '../../../lib/training';
 import { AttendanceCard, WeightCard } from '../../../components/ClientCards';
+import { InBodyCard } from '../../../components/InBody';
 
 export function IntakeAnswers({ intake }: { intake: IntakeForm | null | undefined }) {
   if (!intake) return <p className="muted small">Dotazník nebol odoslaný.</p>;
@@ -68,6 +69,7 @@ export default function OverviewTab({ client, onChanged }: { client: Client; onC
     <div className="grid-2">
       <div className="stack">
         <AttendanceCard client={client} />
+        <InBodyCard client={client} />
         <WeightCard client={client} />
         <Card title="Profil" actions={<Button size="sm" icon="edit" onClick={() => { setDraft(client); setEdit(true); }}>Upraviť</Button>}>
           <div className="stack-sm">

@@ -421,3 +421,18 @@ describe('zostatok balíka pre klienta', () => {
     expect((await as(ids.evaUser, (q) => q('select * from my_package_status()'))).rows.every((r) => r.name !== 'Balík 10 osobných tréningov')).toBe(true);
   });
 });
+
+describe('InBody', () => {
+  it('tréner zapíše InBody meranie, klient ho vidí iba svoje a nemôže ho meniť', async () => {
+    await asCommit(ids.trainer, (q) => q(`insert into body_measurements (trainer_id, client_id, inbody, weight_kg, skeletal_muscle_kg, fat_mass_kg, body_fat_pct, visceral_fat_level, seg_lean)
+      values ($1, $2, true, 72.4, 29.8, 20.1, 27.8, 7, '{"ra": 2.4}')`, [ids.trainer, ids.jana]));
+    const r = await as(ids.janaUser, (q) => q(`select skeletal_muscle_kg, seg_lean from body_measurements where inbody`));
+    expect(r.rows).toEqual([{ skeletal_muscle_kg: '29.8', seg_lean: { ra: 2.4 } }]);
+    expect((await as(ids.peterUser, (q) => q(`select * from body_measurements where inbody`))).rowCount).toBe(0);
+    await as(ids.janaUser, async (q) => {
+      const u = await q(`update body_measurements set weight_kg = 50`);
+      expect(u.rowCount).toBe(0);
+      await expectDenied(q(`insert into body_measurements (trainer_id, client_id, inbody, weight_kg) values ($1, $2, true, 50)`, [ids.trainer, ids.jana]));
+    });
+  });
+});

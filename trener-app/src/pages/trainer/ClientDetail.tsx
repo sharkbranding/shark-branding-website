@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 import { Avatar, Badge, ErrorBox, PageHeader, Spinner, Tabs } from '../../components/ui';
 import { Chat } from '../../components/Chat';
 import { ProgressView } from '../../components/ProgressView';
+import { InBodyCard } from '../../components/InBody';
 import OverviewTab from './client/OverviewTab';
 import TrainingTab from './client/TrainingTab';
 import NutritionTab from './client/NutritionTab';
@@ -50,7 +51,7 @@ export default function ClientDetail() {
       {t === 'treningy' && <TrainingTab client={client} />}
       {t === 'jedalnicek' && <NutritionTab client={client} />}
       {t === 'checkiny' && <CheckinsTab client={client} onChanged={reload} />}
-      {t === 'pokrok' && <ProgressView clientId={client.id} />}
+      {t === 'pokrok' && <div className="stack"><InBodyCard client={client} /><ProgressView clientId={client.id} /></div>}
       {t === 'terminy' && <CalendarTab client={client} />}
       {t === 'platby' && <PaymentsTab client={client} />}
       {t === 'spravy' && <div className="card"><div className="card-body"><Chat clientId={client.id} trainerId={client.trainer_id} clientName={client.full_name} templates={templates} /></div></div>}

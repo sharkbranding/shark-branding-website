@@ -59,7 +59,10 @@ function fixtures() {
     workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
     foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
     checkins: [], messages: [], package_usage: [{ id: 'pk1', client_id: 'cl1', kind: 'package', name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_from: addDays(TODAY, -30), valid_until: addDays(TODAY, 30), price_eur: 300, active: true }],
-    body_measurements: [], payments: [], client_notes: [], message_templates: [], comments: [],
+    body_measurements: [
+      { id: 'ib1', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -35), inbody: true, weight_kg: 74.0, skeletal_muscle_kg: 28.9, fat_mass_kg: 22.5, body_fat_pct: 30.4, visceral_fat_level: 8, bmr_kcal: 1420, inbody_score: 71, created_at: TODAY },
+      { id: 'ib2', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -5), inbody: true, weight_kg: 72.4, skeletal_muscle_kg: 29.6, fat_mass_kg: 20.3, body_fat_pct: 28.0, visceral_fat_level: 7, bmr_kcal: 1445, inbody_score: 75, created_at: TODAY },
+    ], payments: [], client_notes: [], message_templates: [], comments: [],
   };
 }
 
@@ -233,6 +236,29 @@ await scenario('profil klienta: dnes prišla, váha', TRAINER, { width: 390, hei
   await page.waitForTimeout(300);
   const w = mock.writes.find((x) => x.method === 'POST' && x.table === 'body_measurements');
   assert.equal(w.body.weight_kg, 71.6);
+});
+
+await scenario('InBody: tréner zapíše meranie', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/klienti/cl1`);
+  await page.getByText('Kostrová svalová hmota').first().waitFor();
+  await page.getByText('+0,7 kg').first().waitFor(); // svaly 28,9 → 29,6 kg (zelené)
+  await page.getByRole('button', { name: 'Nové meranie' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Hmotnosť').fill('71,8');
+  await dlg.getByLabel('Kostrová svalová hmota').fill('30,1');
+  await dlg.getByLabel('Tuková hmota').fill('19,5');
+  await dlg.getByRole('button', { name: 'Uložiť meranie' }).click();
+  await page.waitForTimeout(400);
+  const w = mock.writes.find((x) => x.method === 'POST' && x.table === 'body_measurements');
+  assert.equal(w.body.inbody, true);
+  assert.equal(w.body.skeletal_muscle_kg, 30.1);
+  assert.equal(w.body.body_fat_pct, 27.2); // dopočítané 19,5 / 71,8
+});
+
+await scenario('klient vidí svoje InBody', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/k/pokrok`);
+  await page.getByText('Kostrová svalová hmota').first().waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Nové meranie' }).count(), 0, 'klient nemá zapisovať InBody');
 });
 
 await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {

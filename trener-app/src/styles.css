@@ -465,3 +465,10 @@ table.table { width: 100%; border-collapse: collapse; }
 .has-host-badge .bottom-nav { bottom: calc(10px + var(--badge-h) + env(safe-area-inset-bottom)); }
 .has-host-badge .client-shell, .has-host-badge .main { padding-bottom: calc(var(--nav-h) + 40px + var(--badge-h)); }
 @media (min-width: 901px) { .has-host-badge .trainer-app .main { padding-bottom: 56px; } }
+
+/* InBody */
+.inbody-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.inbody-kpi { background: var(--surface-2); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.inbody-kpi .stat-value { font-size: 1.35rem; }
+.inbody-kpi .stat-value small { font-size: .8rem; color: var(--muted); font-weight: 600; }
+@media (max-width: 600px) { .inbody-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

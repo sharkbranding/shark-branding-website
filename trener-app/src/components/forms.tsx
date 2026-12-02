@@ -82,9 +82,9 @@ export async function setAttendance(appt: Pick<Appointment, 'id'>, status: Appoi
 // ---------------------------------------------------------------------------
 // Termín
 // ---------------------------------------------------------------------------
-export function AppointmentModal({ open, onClose, onSaved, appointment, clients, defaultClientId, defaultDate, defaultTime }: {
+export function AppointmentModal({ open, onClose, onSaved, appointment, clients, defaultClientId, defaultDate, defaultTime, defaultKind }: {
   open: boolean; onClose: () => void; onSaved: () => void; appointment?: Appointment | null; clients: Client[];
-  defaultClientId?: string; defaultDate?: string; defaultTime?: string;
+  defaultClientId?: string; defaultDate?: string; defaultTime?: string; defaultKind?: Appointment['kind'];
 }) {
   const { session } = useAuth();
   const editing = Boolean(appointment);
@@ -114,10 +114,10 @@ export function AppointmentModal({ open, onClose, onSaved, appointment, clients,
       setLocation(appointment.location ?? ''); setNote(appointment.note ?? ''); setPackageId(appointment.package_id ?? '');
       setStatus(appointment.status); setDeducted(appointment.deducted);
     } else {
-      setClient(defaultClientId ? { id: defaultClientId } : null); setKind('personal'); setDate(defaultDate ?? today()); setTime(defaultTime ?? '17:00');
+      setClient(defaultClientId ? { id: defaultClientId } : null); setKind(defaultKind ?? 'personal'); setDate(defaultDate ?? today()); setTime(defaultTime ?? '17:00');
       setDuration('60'); setLocation(''); setNote(''); setPackageId(''); setStatus('scheduled'); setDeducted(false);
     }
-  }, [open, appointment, defaultClientId, defaultDate, defaultTime]);
+  }, [open, appointment, defaultClientId, defaultDate, defaultTime, defaultKind]);
 
   // nový termín: predvyplň platný balík
   useEffect(() => {

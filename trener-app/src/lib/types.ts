@@ -135,4 +135,8 @@ export interface BodyMeasurement {
   id: string; trainer_id: string; client_id: string; measured_on: string; weight_kg: number | null; body_fat_pct: number | null;
   waist_cm: number | null; hips_cm: number | null; chest_cm: number | null; arm_cm: number | null; thigh_cm: number | null;
   note: string | null; created_at: string;
+  inbody?: boolean; skeletal_muscle_kg?: number | null; fat_mass_kg?: number | null; total_body_water_l?: number | null;
+  protein_kg?: number | null; minerals_kg?: number | null; visceral_fat_level?: number | null; bmr_kcal?: number | null;
+  inbody_score?: number | null; whr?: number | null; ecw_tbw?: number | null;
+  seg_lean?: Record<string, number | null> | null; seg_fat?: Record<string, number | null> | null; photo_path?: string | null;
 }

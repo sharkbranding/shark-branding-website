@@ -142,9 +142,9 @@ export function WeightCard({ client }: { client: Client }) {
             <Field label="Tuk (%)"><Input inputMode="decimal" value={extra.body_fat_pct ?? ''} onChange={(e) => setExtra({ ...extra, body_fat_pct: e.target.value })} /></Field>
           </div>
         )}
-        {data.m.length > 0 && (
+        {data.m.some((x) => !x.inbody) && (
           <div className="list">
-            {data.m.slice(0, 5).map((x) => (
+            {data.m.filter((x) => !x.inbody).slice(0, 5).map((x) => (
               <div key={x.id} className="list-item">
                 <span className="grow small"><b>{fmtDate(x.measured_on)}</b>{x.weight_kg != null && ` · ${num(Number(x.weight_kg), 1)} kg`}
                   {MEASUREMENTS.filter((m) => x[m.key] != null).map((m) => ` · ${m.label.toLowerCase()} ${num(Number(x[m.key]), 1)}`).join('')}{x.body_fat_pct != null && ` · tuk ${num(Number(x.body_fat_pct), 1)} %`}</span>
