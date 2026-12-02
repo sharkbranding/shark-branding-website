@@ -476,6 +476,7 @@ await scenario('nastavenia: IBAN a ukážka QR', TRAINER, { width: 390, height: 
 const photoFx = (fx) => {
   fx.progress_photos = [
     { id: 'ph1', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -84), pose: 'front', path: `${TRAINER.id}/cl1/progress/1.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+    { id: 'ph3', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -40), pose: 'front', path: `${TRAINER.id}/cl1/progress/3.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
     { id: 'ph2', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -2), pose: 'front', path: `${TRAINER.id}/cl1/progress/2.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
   ];
   const created = addDays(TODAY, -30) + 'T08:00:00Z';
@@ -518,7 +519,16 @@ await scenario('klient: fotky pred a po s posuvníkom', CLIENT_USER, { width: 39
   const clip = await page.locator('.ba img[alt="Pred"]').evaluate((el) => el.style.clipPath);
   assert.match(clip, /inset\(0px (7\d|8\d)(\.\d+)?% 0px 0px\)/, 'posuvník sa posunul: ' + clip);
   await page.getByText('Rozdiel 82 dní').waitFor();
-  await page.getByRole('button', { name: 'Vedľa seba' }).click();
+  if (process.env.SHOTS) await page.locator('.card', { hasText: 'Fotky pred a po' }).screenshot({ path: `${process.env.SHOTS}/foto-posuvnik.png` });
+  await page.locator('.photo-thumb.pick').first().click();
+  await page.getByText('Rozdiel 38 dní').waitFor();
+  await page.getByRole('tab', { name: 'Časová os' }).click();
+  await page.getByText('TERAZ ·').waitFor();
+  await page.getByRole('slider', { name: 'Časová os fotiek' }).fill('0');
+  await page.getByText('pred 82 dňami').waitFor();
+  await page.waitForTimeout(300);
+  if (process.env.SHOTS) await page.locator('.card', { hasText: 'Fotky pred a po' }).screenshot({ path: `${process.env.SHOTS}/foto-casova-os.png` });
+  await page.getByRole('tab', { name: 'Vedľa seba' }).click();
   await page.locator('.ba-side img').first().waitFor();
   await page.getByText('Súhlasím, aby tréner použil').click();
   await page.waitForTimeout(300);

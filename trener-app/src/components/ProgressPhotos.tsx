@@ -41,8 +41,8 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
   }, [client.id]);
   const [pose, setPose] = useState<Pose>('front');
   const [beforeId, setBeforeId] = useState('');
-  const [afterId, setAfterId] = useState('');
-  const [mode, setMode] = useState<'slider' | 'side'>('slider');
+  const [mode, setMode] = useState<'slider' | 'time' | 'side'>('slider');
+  const [ti, setTi] = useState(0);
   const [upload, setUpload] = useState(false);
   const [consent, setConsent] = useState(!!client.photo_consent);
   const { busy, run } = useAction();
@@ -51,11 +51,12 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
   const list = useMemo(() => (data?.rows ?? []).filter((p) => p.pose === pose), [data, pose]);
   const poses = useMemo(() => (['front', 'side', 'back', 'other'] as Pose[]).filter((p) => data?.rows.some((r) => r.pose === p)), [data]);
   useEffect(() => { if (poses.length && !poses.includes(pose)) setPose(poses[0]); }, [poses, pose]);
-  useEffect(() => { setBeforeId(list[0]?.id ?? ''); setAfterId(list[list.length - 1]?.id ?? ''); }, [list]);
+  useEffect(() => { setBeforeId(list[0]?.id ?? ''); setTi(Math.max(0, list.length - 1)); }, [list]);
 
   if (!data) return null;
   const before = list.find((p) => p.id === beforeId);
-  const after = list.find((p) => p.id === afterId);
+  const after = list[list.length - 1];
+  const older = list.slice(0, -1).reverse(); // od najnovšej po najstaršiu
   const canShare = !trainer || consent;
 
   async function remove(p: ProgressPhoto) {
@@ -86,49 +87,84 @@ export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: 
     });
   }
 
-  const opts = (sel: string, set: (v: string) => void, label: string) => (
-    <Field label={label}><Select value={sel} onChange={(e) => set(e.target.value)}>{list.map((p) => <option key={p.id} value={p.id}>{fmtDate(p.taken_on, true)}</option>)}</Select></Field>
-  );
+  const shown = list[Math.min(ti, list.length - 1)];
 
   return (
     <Card title="Fotky pred a po" actions={<Button size="sm" variant="primary" icon="camera" onClick={() => setUpload(true)}>Pridať fotku</Button>}>
       {!data.rows.length ? (
-        <Empty>{trainer ? 'Zatiaľ žiadne fotky. Pridaj prvú (spredu, z boku, zozadu) – o pár týždňov uvidíte rozdiel.' : 'Odfoť sa spredu, z boku a zozadu. O pár týždňov uvidíš rozdiel vedľa seba 💪'}</Empty>
+        <Empty>{trainer ? 'Zatiaľ žiadne fotky. Pridaj prvú (spredu, z boku, zozadu) – o pár týždňov uvidíte rozdiel.' : 'Odfoť sa spredu, z boku a zozadu. O pár týždňov uvidíš rozdiel 💪'}</Empty>
       ) : (
         <div className="stack">
-          <div className="chips">
+          {poses.length > 1 && <div className="chips">
             {poses.map((p) => <button key={p} type="button" className={`chip ${pose === p ? 'active' : ''}`} onClick={() => setPose(p)}>{POSE[p]}</button>)}
-            <span style={{ flex: 1 }} />
-            <button type="button" className={`chip ${mode === 'slider' ? 'active' : ''}`} onClick={() => setMode('slider')}>Posuvník</button>
-            <button type="button" className={`chip ${mode === 'side' ? 'active' : ''}`} onClick={() => setMode('side')}>Vedľa seba</button>
-          </div>
+          </div>}
           {list.length < 2 ? (
-            <div className="small muted">Na porovnanie treba aspoň 2 fotky v polohe „{POSE[pose]}“ z rôznych dní.</div>
+            <>
+              {after && <div className="ba"><img src={data.urls[after.path]} alt="Teraz" /><span className="ba-tag r">TERAZ · {fmtDate(after.taken_on, true)}</span></div>}
+              <div className="small muted">Na porovnanie treba aspoň 2 fotky v polohe „{POSE[pose]}“ z rôznych dní.</div>
+            </>
           ) : (
             <>
-              <div className="form-grid">{opts(beforeId, setBeforeId, 'Pred')}{opts(afterId, setAfterId, 'Po')}</div>
-              {before && after && (mode === 'slider'
-                ? <BeforeAfterSlider before={data.urls[before.path]} after={data.urls[after.path]} beforeLabel={fmtDate(before.taken_on, true)} afterLabel={fmtDate(after.taken_on, true)} />
-                : <div className="ba-side">
-                    <figure><img src={data.urls[before.path]} alt="Pred" /><figcaption>PRED · {fmtDate(before.taken_on, true)}</figcaption></figure>
-                    <figure><img src={data.urls[after.path]} alt="Po" /><figcaption>PO · {fmtDate(after.taken_on, true)}</figcaption></figure>
-                  </div>)}
-              {before && after && <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <span className="small muted">Rozdiel {Math.abs(diffDays(after.taken_on, before.taken_on))} dní</span>
-                {canShare ? <Button size="sm" icon="send" onClick={exportImage} busy={busy}>{trainer ? 'Obrázok na Instagram' : 'Uložiť / zdieľať'}</Button>
-                  : <span className="small muted">🔒 Klient nedal súhlas na zdieľanie</span>}
-              </div>}
+              <div className="seg" role="tablist">
+                <button type="button" role="tab" aria-selected={mode === 'slider'} className={mode === 'slider' ? 'on' : ''} onClick={() => setMode('slider')}>Posuvník</button>
+                {list.length > 2 && <button type="button" role="tab" aria-selected={mode === 'time'} className={mode === 'time' ? 'on' : ''} onClick={() => setMode('time')}>Časová os</button>}
+                <button type="button" role="tab" aria-selected={mode === 'side'} className={mode === 'side' ? 'on' : ''} onClick={() => setMode('side')}>Vedľa seba</button>
+              </div>
+
+              {mode === 'time' && shown ? (
+                <>
+                  <div className="ba">
+                    {list.map((p, i) => <img key={p.id} src={data.urls[p.path]} alt={i === ti ? `Fotka ${fmtDate(p.taken_on)}` : ''} style={{ opacity: i === ti ? 1 : 0, transition: 'opacity .2s' }} />)}
+                    <span className={`ba-tag ${ti === list.length - 1 ? 'r' : 'l'}`}>{ti === list.length - 1 ? 'TERAZ' : `pred ${Math.abs(diffDays(after!.taken_on, shown.taken_on))} dňami`} · {fmtDate(shown.taken_on, true)}</span>
+                  </div>
+                  <div className="photo-timeline">
+                    <span className="small muted">najstaršia</span>
+                    <input type="range" min={0} max={list.length - 1} step={1} value={ti} aria-label="Časová os fotiek" onChange={(e) => setTi(Number(e.target.value))} />
+                    <span className="small muted">teraz</span>
+                  </div>
+                  <div className="small muted" style={{ textAlign: 'center' }}>Posúvaj lištu doľava – uvidíš, ako si vyzeral/a skôr.</div>
+                </>
+              ) : before && after && (
+                <>
+                  {mode === 'slider'
+                    ? <BeforeAfterSlider before={data.urls[before.path]} after={data.urls[after.path]} beforeLabel={fmtDate(before.taken_on, true)} afterLabel={fmtDate(after.taken_on, true)} />
+                    : <div className="ba-side">
+                        <figure><img src={data.urls[before.path]} alt="Pred" /><figcaption>{fmtDate(before.taken_on, true)}</figcaption></figure>
+                        <figure><img src={data.urls[after.path]} alt="Teraz" /><figcaption className="now">TERAZ · {fmtDate(after.taken_on, true)}</figcaption></figure>
+                      </div>}
+                  {mode === 'slider' && <div className="small muted" style={{ textAlign: 'center' }}>Ťahaj lištu v strede doľava a doprava ↔</div>}
+                  <div>
+                    <div className="small" style={{ fontWeight: 700, marginBottom: 6 }}>Porovnať s fotkou z:</div>
+                    <div className="photo-strip">
+                      {older.map((p) => (
+                        <button key={p.id} type="button" className={`photo-thumb pick ${p.id === beforeId ? 'sel' : ''}`} aria-pressed={p.id === beforeId} onClick={() => setBeforeId(p.id)}>
+                          <img src={data.urls[p.path]} alt={`Fotka ${fmtDate(p.taken_on)}`} loading="lazy" />
+                          <span className="pt-l">{fmtDate(p.taken_on)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <span className="small muted">Rozdiel {Math.abs(diffDays(after.taken_on, before.taken_on))} dní</span>
+                    {canShare ? <Button size="sm" icon="send" onClick={exportImage} busy={busy}>{trainer ? 'Obrázok na Instagram' : 'Uložiť / zdieľať'}</Button>
+                      : <span className="small muted">🔒 Klient nedal súhlas na zdieľanie</span>}
+                  </div>
+                </>
+              )}
             </>
           )}
-          <div className="photo-strip">
-            {data.rows.slice().reverse().map((p) => (
-              <div key={p.id} className="photo-thumb">
-                <img src={data.urls[p.path]} alt={`${POSE[p.pose]} ${fmtDate(p.taken_on)}`} loading="lazy" />
-                <span className="pt-l">{fmtDate(p.taken_on)} · {POSE[p.pose]}</span>
-                {(trainer || p.uploaded_by === session?.user.id) && <button className="pt-x" aria-label="Vymazať fotku" onClick={() => remove(p)}><Icon name="x" size={12} /></button>}
-              </div>
-            ))}
-          </div>
+          <details className="photo-all">
+            <summary className="small">Všetky fotky ({data.rows.length})</summary>
+            <div className="photo-strip" style={{ marginTop: 8 }}>
+              {data.rows.slice().reverse().map((p) => (
+                <div key={p.id} className="photo-thumb">
+                  <img src={data.urls[p.path]} alt={`${POSE[p.pose]} ${fmtDate(p.taken_on)}`} loading="lazy" />
+                  <span className="pt-l">{fmtDate(p.taken_on)} · {POSE[p.pose]}</span>
+                  {(trainer || p.uploaded_by === session?.user.id) && <button className="pt-x" aria-label="Vymazať fotku" onClick={() => remove(p)}><Icon name="x" size={12} /></button>}
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
       )}
       {!trainer && <div style={{ marginTop: 14 }}><Checkbox checked={consent} onChange={toggleConsent} label={<span className="small">Súhlasím, aby tréner použil moje fotky pred/po ako referenciu (napr. na Instagrame). Súhlas môžem kedykoľvek zrušiť.</span>} /></div>}
@@ -153,8 +189,8 @@ export function BeforeAfterSlider({ before, after, beforeLabel, afterLabel }: { 
       onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}>
       <img src={after} alt="Po" draggable={false} />
       <img src={before} alt="Pred" draggable={false} style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
-      <span className="ba-tag l">PRED · {beforeLabel}</span>
-      <span className="ba-tag r">PO · {afterLabel}</span>
+      <span className="ba-tag l">{beforeLabel}</span>
+      <span className="ba-tag r">TERAZ · {afterLabel}</span>
       <div className="ba-line" style={{ left: `${x}%` }}><span className="ba-knob">‹ ›</span></div>
       <input className="ba-range" type="range" min={0} max={100} value={x} aria-label="Posuvník pred a po" onChange={(e) => setX(Number(e.target.value))} />
     </div>
