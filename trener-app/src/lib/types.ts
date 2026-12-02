@@ -25,6 +25,7 @@ export interface Client {
   checkin_weekday: number; checkin_every_weeks: number; checkin_start: string; checkin_metrics: string[];
   checkin_questions: CheckinQuestion[]; invited_at: string | null; invite_token?: string | null; created_at: string;
   sex?: 'f' | 'm' | null; activity_level?: number | null; nutrition_goal?: 'lose' | 'maintain' | 'gain' | null; kcal_override?: number | null;
+  photo_consent?: boolean;
 }
 
 export interface ClientNote { id: string; client_id: string; checkin_id: string | null; body: string; pinned: boolean; created_at: string }

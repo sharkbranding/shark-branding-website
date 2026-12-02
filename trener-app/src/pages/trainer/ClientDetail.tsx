@@ -7,6 +7,8 @@ import { Avatar, Badge, ErrorBox, PageHeader, Spinner, Tabs } from '../../compon
 import { Chat } from '../../components/Chat';
 import { ProgressView } from '../../components/ProgressView';
 import { InBodyCard } from '../../components/InBody';
+import { ProgressPhotos } from '../../components/ProgressPhotos';
+import { HabitsTrainer } from '../../components/Habits';
 import { CalorieBurnCard } from '../../components/CalorieBurn';
 import OverviewTab from './client/OverviewTab';
 import TrainingTab from './client/TrainingTab';
@@ -52,7 +54,7 @@ export default function ClientDetail() {
       {t === 'treningy' && <TrainingTab client={client} />}
       {t === 'jedalnicek' && <NutritionTab client={client} onChanged={reload} />}
       {t === 'checkiny' && <CheckinsTab client={client} onChanged={reload} />}
-      {t === 'pokrok' && <div className="stack"><InBodyCard client={client} /><CalorieBurnCard client={client} /><ProgressView clientId={client.id} /></div>}
+      {t === 'pokrok' && <div className="stack"><ProgressPhotos client={client} trainer /><HabitsTrainer client={client} /><InBodyCard client={client} /><CalorieBurnCard client={client} /><ProgressView clientId={client.id} /></div>}
       {t === 'terminy' && <CalendarTab client={client} />}
       {t === 'platby' && <PaymentsTab client={client} />}
       {t === 'spravy' && <div className="card"><div className="card-body"><Chat clientId={client.id} trainerId={client.trainer_id} clientName={client.full_name} templates={templates} /></div></div>}

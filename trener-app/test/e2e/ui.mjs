@@ -104,6 +104,8 @@ async function scenario(name, user, viewport, fn, colorScheme = 'light', patch =
     shift_workouts: () => 2,
     add_doma_fit_template: () => 'tpl-df',
     copy_training_plan: () => 'plan-new',
+    add_default_habits: () => 3,
+    set_photo_consent: () => null,
     my_payment_account: () => [{ iban: 'SK3112000000198742637541', account_name: 'Mario Tréner' }],
     invite_info: () => [{ client_name: 'Zuzana Malá', client_email: 'zuzka@x.sk', trainer_name: 'Mario' }],
     my_package_status: () => [{ name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_until: addDays(TODAY, 30), last_date: new Date().toISOString(), last_status: 'completed', next_date: null }],
@@ -470,6 +472,80 @@ await scenario('nastavenia: IBAN a ukážka QR', TRAINER, { width: 390, height: 
   const w = mock.writes.find((x) => x.table === 'trainer_settings');
   assert.equal(w.body.iban, 'SK3112000000198742637541');
 });
+
+const photoFx = (fx) => {
+  fx.progress_photos = [
+    { id: 'ph1', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -84), pose: 'front', path: `${TRAINER.id}/cl1/progress/1.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+    { id: 'ph2', trainer_id: TRAINER.id, client_id: 'cl1', taken_on: addDays(TODAY, -2), pose: 'front', path: `${TRAINER.id}/cl1/progress/2.jpg`, uploaded_by: CLIENT_USER.id, created_at: TODAY },
+  ];
+  const created = addDays(TODAY, -30) + 'T08:00:00Z';
+  fx.habits = [
+    { id: 'h1', trainer_id: TRAINER.id, client_id: 'cl1', name: 'Voda', icon: '💧', target: '2,5 l', position: 0, active: true, created_at: created },
+    { id: 'h2', trainer_id: TRAINER.id, client_id: 'cl1', name: 'Kroky', icon: '👟', target: '8 000', position: 1, active: true, created_at: created },
+    { id: 'h3', trainer_id: TRAINER.id, client_id: 'cl1', name: 'Spánok', icon: '😴', target: '7+ hodín', position: 2, active: true, created_at: created },
+  ];
+  fx.habit_logs = [1, 2, 3, 4, 5].flatMap((d) => ['h1', 'h2', 'h3'].map((h) => ({ id: `hl-${h}-${d}`, habit_id: h, client_id: 'cl1', trainer_id: TRAINER.id, day: addDays(TODAY, -d) })));
+};
+
+await scenario('klient: návyky a séria dní', CLIENT_USER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('Dnešné návyky').waitFor();
+  await page.getByText('5 dní po sebe').waitFor();
+  for (const n of ['Voda', 'Kroky', 'Spánok']) await page.getByRole('button', { name: new RegExp(n) }).click();
+  await page.getByText('Všetko splnené!').waitFor();
+  await page.getByText('6 dní po sebe').first().waitFor();
+  const ins = mock.writes.filter((w) => w.method === 'POST' && w.table === 'habit_logs');
+  assert.equal(ins.length, 3);
+  assert.equal(ins[0].body.day, TODAY);
+  await page.getByRole('button', { name: /Voda/ }).click();
+  await page.waitForTimeout(300);
+  assert.ok(mock.writes.find((w) => w.method === 'DELETE' && w.table === 'habit_logs'));
+  const w = await wideElements(page);
+  assert.ok(w.scrollW <= w.W, 'nič nepreteká: ' + w.out.join(', '));
+}, 'light', photoFx);
+
+await scenario('klient: fotky pred a po s posuvníkom', CLIENT_USER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/k/pokrok`);
+  await page.getByText('Fotky pred a po').waitFor();
+  const ba = page.locator('.ba');
+  await ba.waitFor();
+  await ba.scrollIntoViewIfNeeded();
+  const box = await ba.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  const clip = await page.locator('.ba img[alt="Pred"]').evaluate((el) => el.style.clipPath);
+  assert.match(clip, /inset\(0px (7\d|8\d)(\.\d+)?% 0px 0px\)/, 'posuvník sa posunul: ' + clip);
+  await page.getByText('Rozdiel 82 dní').waitFor();
+  await page.getByRole('button', { name: 'Vedľa seba' }).click();
+  await page.locator('.ba-side img').first().waitFor();
+  await page.getByText('Súhlasím, aby tréner použil').click();
+  await page.waitForTimeout(300);
+  const rpc = mock.writes.find((w) => w.method === 'RPC' && w.table === 'set_photo_consent');
+  assert.deepEqual(rpc.body, { p_value: true });
+  const w = await wideElements(page);
+  assert.ok(w.scrollW <= w.W, 'nič nepreteká: ' + w.out.join(', '));
+}, 'light', photoFx);
+
+await scenario('tréner: návyky klienta a fotky bez súhlasu', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/klienti/cl2/pokrok`);
+  await page.getByText('Denné návyky').waitFor();
+  await page.getByRole('button', { name: /Pridať základné/ }).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(mock.writes.find((w) => w.method === 'RPC' && w.table === 'add_default_habits').body, { p_client: 'cl2' });
+  await page.goto(`${BASE}/t/klienti/cl1/pokrok`);
+  await page.getByText('aktuálna séria').waitFor();
+  await page.getByText('🔒 Klient nedal súhlas na zdieľanie').waitFor();
+  assert.equal(await page.locator('.habit-heat .cell').count(), 28);
+  await page.locator('.card', { hasText: 'Denné návyky' }).getByRole('button', { name: 'Pridať' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Bez sladkostí/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Pridať' }).click();
+  await page.waitForTimeout(300);
+  const ins = mock.writes.find((w) => w.method === 'POST' && w.table === 'habits');
+  assert.equal(ins.body.name, 'Bez sladkostí');
+  assert.equal(ins.body.client_id, 'cl1');
+}, 'light', photoFx);
 
 await scenario('klient vidí zakúpený program', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/k`);

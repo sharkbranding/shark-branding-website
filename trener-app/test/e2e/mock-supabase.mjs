@@ -2,7 +2,20 @@
  * Jednoduchá náhrada Supabase REST API pre UI testy v prehliadači (Playwright page.route).
  * Tabuľky sú v pamäti, podporuje základné filtre PostgREST, single/maybeSingle, count a zaznamenáva zápisy.
  */
+import { deflateSync } from 'node:zlib';
 let seq = 0;
+
+/** jednofarebný PNG (3×4) – náhrada fotiek v úložisku */
+function png(r, g, b, w = 30, h = 40) {
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const x of buf) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; const shade = y < h * 0.25 ? 1.15 : 1; raw[o] = Math.min(255, r * shade); raw[o + 1] = Math.min(255, g * shade); raw[o + 2] = Math.min(255, b * shade); }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const imgFor = (path) => (path.includes('after') || path.endsWith('2.jpg') ? png(90, 160, 120) : png(170, 110, 90));
 export function createMock(tables, rpc = {}) {
   const writes = [];
   const match = (row, key, raw) => {
@@ -32,7 +45,18 @@ export function createMock(tables, rpc = {}) {
     const reply = (status, body, extra = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', ...extra }, body: body === undefined ? '' : JSON.stringify(body) });
     if (method === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
     if (url.pathname.startsWith('/auth/v1/')) { if (method === 'POST') writes.push({ method: 'AUTH', table: url.pathname, body: req.postData() ? JSON.parse(req.postData()) : null }); return reply(200, {}); }
-    if (url.pathname.startsWith('/storage/v1/')) return reply(200, { Key: 'x', signedURL: '/x' });
+    if (url.pathname.startsWith('/storage/v1/')) {
+      const sp = decodeURIComponent(url.pathname.replace('/storage/v1/', ''));
+      if (method === 'POST' && sp === 'object/sign/media') {
+        const { paths } = JSON.parse(req.postData() ?? '{}');
+        return reply(200, paths.map((p) => ({ path: p, signedURL: `/object/sign/media/${p}?token=t`, error: null })));
+      }
+      if (method === 'GET' && /^object\/(sign\/|authenticated\/)?media\//.test(sp)) {
+        return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: imgFor(sp) });
+      }
+      if (method === 'POST' && sp.startsWith('object/media/')) { writes.push({ method: 'UPLOAD', table: sp.slice('object/media/'.length), body: null }); return reply(200, { Key: sp }); }
+      return reply(200, { Key: 'x', signedURL: '/x' });
+    }
     const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([\w]+)/);
     if (!m) return reply(404, {});
     const body = req.postData() ? JSON.parse(req.postData()) : null;

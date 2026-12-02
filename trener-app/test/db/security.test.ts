@@ -527,3 +527,43 @@ describe('platba cez QR odomkne program', () => {
     });
   });
 });
+
+describe('fotky pred/po a návyky', () => {
+  it('klient vidí a nahráva iba svoje fotky, súhlas mení iba sám', async () => {
+    const own = `${ids.trainer}/${ids.peter}/progress/a.jpg`;
+    await as(ids.peterUser, async (q) => {
+      await q(`insert into progress_photos (trainer_id, client_id, path, pose, taken_on) values ($1, $2, $3, 'front', current_date - 30)`, [ids.trainer, ids.peter, own]);
+      expect((await q(`select * from progress_photos`)).rowCount).toBe(1);
+      await q(`select set_photo_consent(true)`);
+      expect((await q(`select photo_consent from clients where id = $1`, [ids.peter])).rows[0].photo_consent).toBe(true);
+      await expectDenied(q(`insert into progress_photos (trainer_id, client_id, path) values ($1, $2, 'cudzia/cesta.jpg')`, [ids.trainer, ids.peter]));
+    });
+    await as(ids.janaUser, async (q) => {
+      expect((await q(`select * from progress_photos where client_id = $1`, [ids.peter])).rowCount).toBe(0);
+      await expectDenied(q(`insert into progress_photos (trainer_id, client_id, path) values ($1, $2, $3)`, [ids.trainer, ids.peter, own]));
+    });
+  });
+
+  it('návyky: tréner nastaví, klient odškrtne len svoje a len posledné dni', async () => {
+    const n = await asCommit(ids.trainer, async (q) => {
+      const r = (await q(`select add_default_habits($1) n`, [ids.peter])).rows[0].n;
+      const again = (await q(`select add_default_habits($1) n`, [ids.peter])).rows[0].n;
+      return { r, again };
+    });
+    expect(n).toEqual({ r: 3, again: 0 });
+    const h = await as(ids.peterUser, async (q) => {
+      const rows = (await q(`select id, name from habits order by position`)).rows;
+      expect(rows.map((x) => x.name)).toEqual(['Voda', 'Kroky', 'Spánok']);
+      await q(`insert into habit_logs (habit_id, trainer_id, client_id, day) values ($1, $2, $3, current_date)`, [rows[0].id, ids.trainer, ids.peter]);
+      expect((await q(`delete from habit_logs where habit_id = $1 returning id`, [rows[0].id])).rowCount).toBe(1);
+      return rows;
+    });
+    await as(ids.peterUser, (q) => expectDenied(q(`insert into habit_logs (habit_id, trainer_id, client_id, day) values ($1, $2, $3, current_date - 30)`, [h[1].id, ids.trainer, ids.peter])));
+    await as(ids.peterUser, (q) => expectDenied(q(`insert into habits (trainer_id, client_id, name) values ($1, $2, 'Hack')`, [ids.trainer, ids.peter])));
+    await as(ids.janaUser, async (q) => {
+      expect((await q(`select * from habits where client_id = $1`, [ids.peter])).rowCount).toBe(0);
+      await expectDenied(q(`insert into habit_logs (habit_id, trainer_id, client_id, day) values ($1, $2, $3, current_date)`, [h[0].id, ids.trainer, ids.jana]));
+    });
+    await as(ids.trainer2, (q) => expectDenied(q(`select add_default_habits($1)`, [ids.peter])));
+  });
+});

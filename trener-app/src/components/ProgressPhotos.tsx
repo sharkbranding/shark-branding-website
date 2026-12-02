@@ -1,0 +1,245 @@
+/** Fotky pred/po: nahrávanie, porovnanie s posuvníkom a obrázok na zdieľanie. */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../lib/auth';
+import { supabase, must, MEDIA_BUCKET, safeFileName } from '../lib/supabase';
+import { useLoad } from '../lib/hooks';
+import { diffDays, fmtDate, today } from '../lib/dates';
+import type { Client } from '../lib/types';
+import { Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, Select, useAction, useToast } from './ui';
+
+export interface ProgressPhoto { id: string; trainer_id: string; client_id: string; taken_on: string; pose: Pose; path: string; uploaded_by: string | null; created_at: string }
+type Pose = 'front' | 'side' | 'back' | 'other';
+const POSE: Record<Pose, string> = { front: 'Spredu', side: 'Z boku', back: 'Zozadu', other: 'Iné' };
+
+/** zmenší fotku z mobilu (≈ 4–8 MB) na max. 1600 px JPEG (≈ 300 kB) */
+export async function downscaleImage(file: File, max = 1600): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height);
+    return await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/jpeg', 0.85));
+  } catch {
+    return file;
+  }
+}
+
+async function signAll(paths: string[]): Promise<Record<string, string>> {
+  if (!paths.length) return {};
+  const { data } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrls(paths, 3600);
+  const out: Record<string, string> = {};
+  for (const r of data ?? []) if (r.path && r.signedUrl) out[r.path] = r.signedUrl;
+  return out;
+}
+
+export function ProgressPhotos({ client, trainer }: { client: Client; trainer?: boolean }) {
+  const { session } = useAuth();
+  const { data, reload } = useLoad(async () => {
+    const rows = must(await supabase.from('progress_photos').select('*').eq('client_id', client.id).order('taken_on')) as ProgressPhoto[];
+    return { rows, urls: await signAll(rows.map((r) => r.path)) };
+  }, [client.id]);
+  const [pose, setPose] = useState<Pose>('front');
+  const [beforeId, setBeforeId] = useState('');
+  const [afterId, setAfterId] = useState('');
+  const [mode, setMode] = useState<'slider' | 'side'>('slider');
+  const [upload, setUpload] = useState(false);
+  const [consent, setConsent] = useState(!!client.photo_consent);
+  const { busy, run } = useAction();
+  const toast = useToast();
+
+  const list = useMemo(() => (data?.rows ?? []).filter((p) => p.pose === pose), [data, pose]);
+  const poses = useMemo(() => (['front', 'side', 'back', 'other'] as Pose[]).filter((p) => data?.rows.some((r) => r.pose === p)), [data]);
+  useEffect(() => { if (poses.length && !poses.includes(pose)) setPose(poses[0]); }, [poses, pose]);
+  useEffect(() => { setBeforeId(list[0]?.id ?? ''); setAfterId(list[list.length - 1]?.id ?? ''); }, [list]);
+
+  if (!data) return null;
+  const before = list.find((p) => p.id === beforeId);
+  const after = list.find((p) => p.id === afterId);
+  const canShare = !trainer || consent;
+
+  async function remove(p: ProgressPhoto) {
+    if (!confirm(`Vymazať fotku z ${fmtDate(p.taken_on)}?`)) return;
+    await run(async () => {
+      must(await supabase.from('progress_photos').delete().eq('id', p.id).select('id'));
+      if (trainer) await supabase.storage.from(MEDIA_BUCKET).remove([p.path]);
+      await reload();
+    }, 'Fotka vymazaná');
+  }
+  async function toggleConsent(v: boolean) {
+    const ok = await run(async () => { must(await supabase.rpc('set_photo_consent', { p_value: v })); return true; }, v ? 'Ďakujeme za súhlas' : 'Súhlas odvolaný');
+    if (ok) setConsent(v);
+  }
+  async function exportImage() {
+    if (!before || !after) return;
+    await run(async () => {
+      const blob = await composeBeforeAfter(before, after, trainer ? undefined : client.full_name.split(' ')[0]);
+      const file = new File([blob], `pred-po-${after.taken_on}.jpg`, { type: 'image/jpeg' });
+      const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+      if (nav.canShare?.({ files: [file] })) {
+        try { await nav.share({ files: [file], title: 'Pred a po' }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; }
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Obrázok uložený');
+    });
+  }
+
+  const opts = (sel: string, set: (v: string) => void, label: string) => (
+    <Field label={label}><Select value={sel} onChange={(e) => set(e.target.value)}>{list.map((p) => <option key={p.id} value={p.id}>{fmtDate(p.taken_on, true)}</option>)}</Select></Field>
+  );
+
+  return (
+    <Card title="Fotky pred a po" actions={<Button size="sm" variant="primary" icon="camera" onClick={() => setUpload(true)}>Pridať fotku</Button>}>
+      {!data.rows.length ? (
+        <Empty>{trainer ? 'Zatiaľ žiadne fotky. Pridaj prvú (spredu, z boku, zozadu) – o pár týždňov uvidíte rozdiel.' : 'Odfoť sa spredu, z boku a zozadu. O pár týždňov uvidíš rozdiel vedľa seba 💪'}</Empty>
+      ) : (
+        <div className="stack">
+          <div className="chips">
+            {poses.map((p) => <button key={p} type="button" className={`chip ${pose === p ? 'active' : ''}`} onClick={() => setPose(p)}>{POSE[p]}</button>)}
+            <span style={{ flex: 1 }} />
+            <button type="button" className={`chip ${mode === 'slider' ? 'active' : ''}`} onClick={() => setMode('slider')}>Posuvník</button>
+            <button type="button" className={`chip ${mode === 'side' ? 'active' : ''}`} onClick={() => setMode('side')}>Vedľa seba</button>
+          </div>
+          {list.length < 2 ? (
+            <div className="small muted">Na porovnanie treba aspoň 2 fotky v polohe „{POSE[pose]}“ z rôznych dní.</div>
+          ) : (
+            <>
+              <div className="form-grid">{opts(beforeId, setBeforeId, 'Pred')}{opts(afterId, setAfterId, 'Po')}</div>
+              {before && after && (mode === 'slider'
+                ? <BeforeAfterSlider before={data.urls[before.path]} after={data.urls[after.path]} beforeLabel={fmtDate(before.taken_on, true)} afterLabel={fmtDate(after.taken_on, true)} />
+                : <div className="ba-side">
+                    <figure><img src={data.urls[before.path]} alt="Pred" /><figcaption>PRED · {fmtDate(before.taken_on, true)}</figcaption></figure>
+                    <figure><img src={data.urls[after.path]} alt="Po" /><figcaption>PO · {fmtDate(after.taken_on, true)}</figcaption></figure>
+                  </div>)}
+              {before && after && <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <span className="small muted">Rozdiel {Math.abs(diffDays(after.taken_on, before.taken_on))} dní</span>
+                {canShare ? <Button size="sm" icon="send" onClick={exportImage} busy={busy}>{trainer ? 'Obrázok na Instagram' : 'Uložiť / zdieľať'}</Button>
+                  : <span className="small muted">🔒 Klient nedal súhlas na zdieľanie</span>}
+              </div>}
+            </>
+          )}
+          <div className="photo-strip">
+            {data.rows.slice().reverse().map((p) => (
+              <div key={p.id} className="photo-thumb">
+                <img src={data.urls[p.path]} alt={`${POSE[p.pose]} ${fmtDate(p.taken_on)}`} loading="lazy" />
+                <span className="pt-l">{fmtDate(p.taken_on)} · {POSE[p.pose]}</span>
+                {(trainer || p.uploaded_by === session?.user.id) && <button className="pt-x" aria-label="Vymazať fotku" onClick={() => remove(p)}><Icon name="x" size={12} /></button>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {!trainer && <div style={{ marginTop: 14 }}><Checkbox checked={consent} onChange={toggleConsent} label={<span className="small">Súhlasím, aby tréner použil moje fotky pred/po ako referenciu (napr. na Instagrame). Súhlas môžem kedykoľvek zrušiť.</span>} /></div>}
+      {trainer && <div className="small muted" style={{ marginTop: 12 }}>Súhlas so zverejnením: {consent ? <b style={{ color: 'var(--green)' }}>áno ✓</b> : <b>nie</b>} (zapína si ho klient sám v aplikácii)</div>}
+      <UploadPhotoModal open={upload} onClose={() => setUpload(false)} client={client} onSaved={reload} />
+    </Card>
+  );
+}
+
+export function BeforeAfterSlider({ before, after, beforeLabel, afterLabel }: { before?: string; after?: string; beforeLabel: string; afterLabel: string }) {
+  const [x, setX] = useState(50);
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef(false);
+  const move = (clientX: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setX(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100)));
+  };
+  return (
+    <div className="ba" ref={ref}
+      onPointerDown={(e) => { drag.current = true; (e.target as Element).setPointerCapture?.(e.pointerId); move(e.clientX); }}
+      onPointerMove={(e) => drag.current && move(e.clientX)}
+      onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}>
+      <img src={after} alt="Po" draggable={false} />
+      <img src={before} alt="Pred" draggable={false} style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
+      <span className="ba-tag l">PRED · {beforeLabel}</span>
+      <span className="ba-tag r">PO · {afterLabel}</span>
+      <div className="ba-line" style={{ left: `${x}%` }}><span className="ba-knob">‹ ›</span></div>
+      <input className="ba-range" type="range" min={0} max={100} value={x} aria-label="Posuvník pred a po" onChange={(e) => setX(Number(e.target.value))} />
+    </div>
+  );
+}
+
+function UploadPhotoModal({ open, onClose, client, onSaved }: { open: boolean; onClose: () => void; client: Client; onSaved: () => void }) {
+  const [files, setFiles] = useState<{ file: File; pose: Pose }[]>([]);
+  const [date, setDate] = useState(today());
+  const { busy, run } = useAction();
+  useEffect(() => { if (open) { setFiles([]); setDate(today()); } }, [open]);
+  function pick(list: FileList | null) {
+    const order: Pose[] = ['front', 'side', 'back'];
+    setFiles(Array.from(list ?? []).slice(0, 6).map((file, i) => ({ file, pose: order[i] ?? 'other' })));
+  }
+  async function save() {
+    if (!files.length) { alert('Vyber fotky.'); return; }
+    const ok = await run(async () => {
+      for (const f of files) {
+        const blob = await downscaleImage(f.file);
+        const path = `${client.trainer_id}/${client.id}/progress/${safeFileName('foto.jpg')}`;
+        const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) throw new Error(error.message);
+        must(await supabase.from('progress_photos').insert({ trainer_id: client.trainer_id, client_id: client.id, taken_on: date, pose: f.pose, path }).select('id'));
+      }
+      return true;
+    }, files.length > 1 ? 'Fotky uložené' : 'Fotka uložená');
+    if (ok) { onSaved(); onClose(); }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="Pridať fotky"
+      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>Uložiť</Button></>}>
+      <div className="stack">
+        <div className="tip-box small">
+          <b>Tip pre rovnaké fotky:</b> rovnaké miesto, rovnaké svetlo (ideálne ráno nalačno), rovnaká vzdialenosť a oblečenie. Mobil vo výške pása.
+        </div>
+        <Field label="Fotky (môžeš vybrať naraz spredu, z boku, zozadu)"><input type="file" accept="image/*" multiple onChange={(e) => pick(e.target.files)} /></Field>
+        <Field label="Dátum"><Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+        {files.map((f, i) => (
+          <div key={i} className="row" style={{ gap: 10 }}>
+            <img src={URL.createObjectURL(f.file)} alt="" style={{ width: 52, height: 68, objectFit: 'cover', borderRadius: 8 }} />
+            <Select value={f.pose} onChange={(e) => setFiles(files.map((x, j) => (j === i ? { ...x, pose: e.target.value as Pose } : x)))}>
+              {(Object.keys(POSE) as Pose[]).map((p) => <option key={p} value={p}>{POSE[p]}</option>)}
+            </Select>
+          </div>
+        ))}
+        <p className="small muted">Fotky sú súkromné – vidíš ich iba ty a tvoj tréner.</p>
+      </div>
+    </Modal>
+  );
+}
+
+/** obrázok 1080×1350 (Instagram) – pred a po vedľa seba */
+async function composeBeforeAfter(before: ProgressPhoto, after: ProgressPhoto, name?: string): Promise<Blob> {
+  const load = async (path: string) => {
+    const { data, error } = await supabase.storage.from(MEDIA_BUCKET).download(path);
+    if (error || !data) throw new Error('Fotku sa nepodarilo načítať.');
+    return createImageBitmap(data);
+  };
+  const [a, b] = await Promise.all([load(before.path), load(after.path)]);
+  const W = 1080, H = 1350, pad = 24, top = 120, bottom = 110;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = '#0b0d12'; g.fillRect(0, 0, W, H);
+  const cw = (W - pad * 3) / 2, ch = H - top - bottom;
+  const cover = (img: ImageBitmap, x: number) => {
+    const k = Math.max(cw / img.width, ch / img.height);
+    const sw = cw / k, sh = ch / k;
+    g.save(); g.beginPath(); g.roundRect(x, top, cw, ch, 22); g.clip();
+    g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, top, cw, ch); g.restore();
+  };
+  cover(a, pad); cover(b, pad * 2 + cw);
+  g.fillStyle = '#fff'; g.font = '800 54px Inter, system-ui, sans-serif'; g.textAlign = 'center';
+  g.fillText(name ? `${name} – pred a po` : 'PRED  →  PO', W / 2, 78);
+  const tag = (text: string, x: number, color: string) => {
+    g.font = '800 34px Inter, system-ui, sans-serif';
+    const w = g.measureText(text).width + 40;
+    g.fillStyle = color; g.beginPath(); g.roundRect(x - w / 2, top + ch - 70, w, 52, 26); g.fill();
+    g.fillStyle = color === '#c5f135' ? '#0b0d12' : '#fff'; g.fillText(text, x, top + ch - 32);
+  };
+  tag('PRED', pad + cw / 2, 'rgba(0,0,0,.65)'); tag('PO', pad * 2 + cw * 1.5, '#c5f135');
+  g.fillStyle = '#9aa3b2'; g.font = '600 30px Inter, system-ui, sans-serif';
+  g.fillText(fmtDate(before.taken_on, true), pad + cw / 2, H - bottom + 48);
+  g.fillText(fmtDate(after.taken_on, true), pad * 2 + cw * 1.5, H - bottom + 48);
+  g.fillStyle = '#c5f135'; g.font = '800 30px Inter, system-ui, sans-serif';
+  g.fillText(`${Math.abs(diffDays(after.taken_on, before.taken_on))} dní práce · Coach Mario`, W / 2, H - 22);
+  return new Promise((res, rej) => cv.toBlob((x) => (x ? res(x) : rej(new Error('Obrázok sa nepodarilo vytvoriť.'))), 'image/jpeg', 0.9));
+}

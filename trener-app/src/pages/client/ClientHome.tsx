@@ -13,6 +13,7 @@ import { Badge, Card, Empty, Icon, LinkButton, Spinner } from '../../components/
 import { dayForDate } from '../../components/ClientViews';
 import { CalorieBurnCard } from '../../components/CalorieBurn';
 import { MyPrograms, PaymentsDue } from '../../components/Programs';
+import { HabitsToday } from '../../components/Habits';
 
 interface PackageStatus { name: string; sessions_total: number; sessions_used: number; sessions_left: number; valid_until: string | null;
   last_date: string | null; last_status: 'completed' | 'no_show' | null; next_date: string | null }
@@ -88,6 +89,8 @@ export default function ClientHome() {
           </div>
         ) : <h2 style={{ color: '#fff', marginTop: 6 }}>{c.mod_training ? 'Dnes máš voľno 🙂' : 'Pekný deň!'}</h2>}
       </div>
+
+      <HabitsToday />
 
       {data.pkg && <PackageCard p={data.pkg} />}
 
