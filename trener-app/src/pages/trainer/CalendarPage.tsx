@@ -91,7 +91,8 @@ export default function CalendarPage() {
             <button key={d} className={`ws-day ${d === day ? 'active' : ''} ${d === today() ? 'is-today' : ''}`} onClick={() => { setDay(d); if (!desktop) setView('day'); }}>
               <span className="ws-name">{DAY_SHORT[i]}</span>
               <span className="ws-num">{parseISO(d).getDate()}</span>
-              <span className="ws-dots">{items.slice(0, 4).map((a) => <i key={a.id} className={apptTone(a)} />)}</span>
+              <span className="ws-count">{items.length || ''}</span>
+              <DayBar items={items} />
             </button>
           );
         })}
@@ -105,7 +106,12 @@ export default function CalendarPage() {
       ) : view === 'day' ? (
         <div className="card">
           <div className="card-head"><h3 style={{ textTransform: 'capitalize' }}>{DAY_LONG[weekdayOf(day)]} {fmtDate(day).slice(3)}</h3>
-            <span className="small muted">{plural(dayAppts.filter((a) => a.status !== 'cancelled').length, 'klient', 'klienti', 'klientov')}</span></div>
+            <span className="row small" style={{ gap: 10 }}>
+              <b>{plural(dayAppts.filter((a) => a.status !== 'cancelled').length, 'tréning', 'tréningy', 'tréningov')}</b>
+              {dayAppts.some((a) => a.status === 'completed') && <span style={{ color: 'var(--green)', fontWeight: 700 }}>✓ {dayAppts.filter((a) => a.status === 'completed').length}</span>}
+              {dayAppts.some((a) => a.status === 'no_show') && <span style={{ color: 'var(--red)', fontWeight: 700 }}>✗ {dayAppts.filter((a) => a.status === 'no_show').length}</span>}
+              {dayAppts.some((a) => apptTone(a) === 'planned') && <span className="muted">čaká {dayAppts.filter((a) => apptTone(a) === 'planned').length}</span>}
+            </span></div>
           <div className="card-body timeline">
             {extra.map((a) => <div key={a.id} className="hour-row"><span className="hour">{fmtTime(a.starts_at)}</span><div className="hour-slot"><ApptRow a={a} client={clientOf(a.client_id)} onOpen={() => setEdit(a)} onChanged={reload} /></div></div>)}
             {HOURS.map((h) => {
@@ -129,12 +135,12 @@ export default function CalendarPage() {
         <div className="cal-week">
           {week.map((d, i) => (
             <div key={d} className={`cal-day ${d === today() ? 'today' : ''}`}>
-              <div className="cal-day-head"><button className="btn btn-ghost btn-sm" style={{ padding: 0 }} onClick={() => { setDay(d); setView('day'); }}>{DAY_LONG[i]} {fmtDate(d).slice(3)}</button>
+              <div className="cal-day-head"><button className="btn btn-ghost btn-sm" style={{ padding: 0 }} onClick={() => { setDay(d); setView('day'); }}>{DAY_LONG[i]} {fmtDate(d).slice(3)}{ofDay(d).filter((a) => a.status !== 'cancelled').length ? <span className="badge badge-gray" style={{ marginLeft: 6 }}>{ofDay(d).filter((a) => a.status !== 'cancelled').length}</span> : null}</button>
                 <button className="icon-btn" title="Zapísať klienta" onClick={() => add(d, '17:00')}><Icon name="plus" size={15} /></button></div>
               {ofDay(d).map((a) => (
-                <div key={a.id} className={`appt ${apptTone(a)}`} onClick={() => setEdit(a)}>
-                  <b>{fmtTime(a.starts_at)}</b> {clientOf(a.client_id)?.full_name ?? '…'}
-                  <div className="small">{a.status !== 'scheduled' ? APPT_STATUS_LABEL[a.status] : APPT_KIND_LABEL[a.kind]}</div>
+                <div key={a.id} className={`appt ${apptTone(a)}`} onClick={() => setEdit(a)} title={`${APPT_STATUS_LABEL[a.status]} · ${APPT_KIND_LABEL[a.kind]}`}>
+                  <b>{fmtTime(a.starts_at)}</b> <span className="appt-name">{clientOf(a.client_id)?.full_name ?? '…'}</span>
+                  {a.status === 'completed' && <span className="appt-mark">✓</span>}{a.status === 'no_show' && <span className="appt-mark">✗</span>}
                 </div>
               ))}
             </div>
@@ -167,11 +173,11 @@ function MonthGrid({ day, start, list, clientOf, desktop, onPick }: {
               <span className="mg-num">{parseISO(d).getDate()}</span>
               {desktop ? (
                 <span className="mg-names">
-                  {items.slice(0, 3).map((a) => <span key={a.id} className={`mg-name ${apptTone(a)}`}>{fmtTime(a.starts_at)} {clientOf(a.client_id)?.full_name.split(' ')[0] ?? ''}</span>)}
-                  {items.length > 3 && <span className="small muted">+{items.length - 3}</span>}
+                  {items.slice(0, 6).map((a) => <span key={a.id} className={`mg-name ${apptTone(a)}`}>{fmtTime(a.starts_at)} {clientOf(a.client_id)?.full_name.split(' ')[0] ?? ''}</span>)}
+                  {items.length > 6 && <span className="small muted" style={{ paddingLeft: 4 }}>+{items.length - 6} ďalší</span>}
                 </span>
               ) : (
-                <span className="ws-dots" style={{ flexWrap: 'wrap', height: 'auto', justifyContent: 'center' }}>{items.slice(0, 6).map((a) => <i key={a.id} className={apptTone(a)} />)}</span>
+                <>{items.length > 0 && <span className="mg-count">{items.length}</span>}<DayBar items={items} /></>
               )}
             </button>
           );
@@ -184,5 +190,16 @@ function MonthGrid({ day, start, list, clientOf, desktop, onPick }: {
         <span>● {inMonth.filter((a) => a.status === 'scheduled' || a.status === 'rescheduled').length} naplánované</span>
       </div>
     </div>
+  );
+}
+
+/** tenký pruh: podiel prišli / neprišli / naplánované */
+function DayBar({ items }: { items: Appointment[] }) {
+  if (!items.length) return <span className="day-bar empty" />;
+  const n = (t: string) => items.filter((a) => apptTone(a) === t).length;
+  return (
+    <span className="day-bar" aria-label={`${n('done')} prišli, ${n('missed')} neprišli, ${n('planned')} naplánované`}>
+      {(['done', 'missed', 'planned'] as const).map((t) => n(t) > 0 && <i key={t} className={t} style={{ flex: n(t) }} />)}
+    </span>
   );
 }

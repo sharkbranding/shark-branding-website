@@ -500,3 +500,21 @@ input.input::-webkit-date-and-time-value { text-align: left; }
 .mg-name.done { background: var(--green-50); color: var(--green); }
 .mg-name.missed { background: var(--red-50); color: var(--red); }
 @media (min-width: 901px) { .mg-day { min-height: 110px; align-items: stretch; } .mg-num { align-self: flex-start; padding-left: 4px; } }
+
+/* prehľadnosť pri mnohých tréningoch denne */
+.ws-count { font-size: .72rem; font-weight: 800; min-height: 14px; }
+.ws-day.active .ws-count { color: var(--on-primary); }
+.day-bar { display: flex; gap: 2px; width: 70%; height: 4px; border-radius: 4px; overflow: hidden; }
+.day-bar.empty { visibility: hidden; }
+.day-bar i { display: block; height: 100%; border-radius: 4px; }
+.day-bar i.done { background: var(--green); }
+.day-bar i.missed { background: var(--red); }
+.day-bar i.planned { background: var(--surface-3); }
+.ws-day.active .day-bar i.planned { background: color-mix(in srgb, var(--on-primary) 50%, transparent); }
+.mg-count { font-size: .8rem; font-weight: 800; color: var(--text); background: var(--accent); border-radius: 999px; padding: 0 7px; }
+.mg-day .day-bar { width: 80%; }
+@media (min-width: 901px) { .mg-day .day-bar { display: none; } .mg-name { font-size: .68rem; padding: 1px 5px; } }
+.appt { display: flex; gap: 6px; align-items: center; padding: 6px 8px; margin-bottom: 4px; }
+.appt b { flex: none; }
+.appt-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appt-mark { font-weight: 900; flex: none; }

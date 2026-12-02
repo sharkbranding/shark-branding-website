@@ -245,7 +245,7 @@ await scenario('kalendár: mesačný pohľad', TRAINER, { width: 390, height: 84
   await page.getByRole('tab', { name: 'Mesiac' }).click();
   await page.getByText('termínov v mesiaci').waitFor();
   assert.ok(await page.locator('.mg-day').count() >= 28);
-  assert.equal(await page.locator('.mg-day.is-today .ws-dots i').count(), 1, 'dnešný termín ako bodka');
+  assert.equal(await page.locator('.mg-day.is-today .mg-count').innerText(), '1', 'počet tréningov dnes');
   const r = await wideElements(page);
   assert.ok(r.scrollW <= r.W, 'mesiac presahuje displej');
   await page.locator('.mg-day.is-today').click();
