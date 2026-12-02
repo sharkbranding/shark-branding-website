@@ -50,19 +50,28 @@ export const SCALES = [
   { key: 'recovery', metric: 'recovery', label: 'Regenerácia', hint: '1 = zlá, 10 = výborná' },
 ] as const;
 
-/** Otázky vstupného dotazníka */
-export const INTAKE_QUESTIONS = [
-  { key: 'goal', label: 'Aký je tvoj hlavný cieľ?' },
-  { key: 'experience', label: 'Aké máš skúsenosti s cvičením?' },
-  { key: 'availability', label: 'Koľkokrát týždenne a kedy môžeš cvičiť?' },
-  { key: 'equipment', label: 'Aké vybavenie máš k dispozícii?' },
-  { key: 'limitations', label: 'Máš zranenia, bolesti alebo pohybové obmedzenia?' },
-  { key: 'food_preferences', label: 'Stravovacie preferencie (čo ješ rád/rada, čo nejete)' },
-  { key: 'allergies', label: 'Alergie (oddeľ čiarkou)' },
-  { key: 'intolerances', label: 'Intolerancie (oddeľ čiarkou)' },
-  { key: 'sleep', label: 'Koľko priemerne spíš?' },
-  { key: 'job', label: 'Aké je tvoje zamestnanie / denná aktivita?' },
-] as const;
+/** Otázky vstupného dotazníka (dotazník trénera Maria) */
+export interface IntakeQuestion { key: string; label: string; section: string; hint?: string; rows?: number; number?: { unit: string; min: number; max: number } }
+export const INTAKE_QUESTIONS: IntakeQuestion[] = [
+  { key: 'height', section: 'Telesné parametre', label: 'Výška', number: { unit: 'cm', min: 120, max: 230 } },
+  { key: 'weight', section: 'Telesné parametre', label: 'Váha', number: { unit: 'kg', min: 30, max: 300 } },
+  { key: 'age', section: 'Telesné parametre', label: 'Vek', number: { unit: 'rokov', min: 12, max: 100 } },
+  { key: 'meal_prep', section: 'Strava', label: '1. Vieš si pripravovať každé jedlo sám/a a dopredu?', rows: 2 },
+  { key: 'typical_day', section: 'Strava', label: '2. Načrtni mi tvoj bežný deň, čo sa týka stravy (konkrétne jedlá, približná gramáž, čas..)', rows: 6,
+    hint: 'napr. 7:00 – 2 vajcia, 60 g chleba · 12:00 – 150 g kuracieho, 80 g ryže · 16:00 – jogurt · 19:00 – …' },
+  { key: 'goal', section: 'Strava', label: '3. Konkrétny cieľ? (schudnúť x kg za x týždňov, alebo pribrať x kg za x týždňov..)', rows: 2 },
+  { key: 'supplements', section: 'Strava', label: '4. Doterajšie skúsenosti s doplnkami výživy?', rows: 2 },
+  { key: 'meat_dairy_bread', section: 'Strava', label: '5. Zaradenie mäsa, mliečnych výrobkov a pečiva do jedálnička - ako často preferuješ?', rows: 3 },
+  { key: 'avoid_foods', section: 'Strava', label: '6. Všetky jedlá a potraviny, ktoré nevyhovujú (alergie, intolerancie, z dôvodu nechuti, iné dôvody)', rows: 3 },
+  { key: 'work_recovery', section: 'Strava', label: '7. Práca, zázemie, regenerácia - informácie o pracovnom čase, spánku, vstávaní, príprave jedál', rows: 4 },
+  { key: 'favorite_foods', section: 'Strava', label: '8. Obľúbené jedlá - všetko čo máš rád/a, a chceš aby sa nachádzalo v jedálničku (rozpíš čo konkrétne, ako často, aká veľká porcia..)', rows: 5 },
+];
+/** staršie otázky (odpovede klientov, ktorí vyplnili pôvodný dotazník) */
+export const INTAKE_LEGACY: Record<string, string> = {
+  goal: 'Aký je tvoj hlavný cieľ?', experience: 'Aké máš skúsenosti s cvičením?', availability: 'Koľkokrát týždenne a kedy môžeš cvičiť?',
+  equipment: 'Aké vybavenie máš k dispozícii?', limitations: 'Máš zranenia, bolesti alebo pohybové obmedzenia?',
+  food_preferences: 'Stravovacie preferencie', allergies: 'Alergie', intolerances: 'Intolerancie', sleep: 'Koľko priemerne spíš?', job: 'Zamestnanie / denná aktivita',
+};
 
 export const MUSCLE_GROUPS = ['nohy', 'zadok', 'zadná strana stehien', 'lýtka', 'hrudník', 'chrbát', 'ramená', 'biceps', 'triceps', 'stred tela', 'celé telo', 'kardio', 'iné'];
 export const EQUIPMENT = ['veľká činka', 'jednoručka', 'jednoručky', 'EZ činka', 'kettlebell', 'kladka', 'stroj', 'hrazda', 'gumový expander', 'trenažér', 'bežecký pás', 'vlastná váha'];

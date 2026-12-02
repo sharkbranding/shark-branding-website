@@ -612,3 +612,10 @@ a.dash-kpi:hover { border-color: var(--border-strong); }
 .ba-side figcaption.now { background: var(--accent); color: var(--accent-ink); }
 .photo-all summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .kg-diff { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+
+/* ---------- Dotazník ---------- */
+.intake-params { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.input-unit { position: relative; }
+.input-unit .input { padding-right: 46px; }
+.input-unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--muted); pointer-events: none; }
+.intake-body { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }

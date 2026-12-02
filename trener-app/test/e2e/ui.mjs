@@ -560,6 +560,36 @@ await scenario('tréner: návyky klienta a fotky bez súhlasu', TRAINER, { width
   assert.equal(ins.body.client_id, 'cl1');
 }, 'light', photoFx);
 
+await scenario('klient vyplní dotazník trénera', CLIENT_USER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/k/dotaznik`);
+  await page.getByText('Telesné parametre').waitFor();
+  await page.getByText('2. Načrtni mi tvoj bežný deň').waitFor();
+  await page.getByRole('button', { name: 'Odoslať dotazník' }).click();
+  assert.equal(await page.getByText('Vyplň, prosím').count(), 3, 'výška, váha a vek sú povinné');
+  await page.getByLabel('Výška').fill('168');
+  await page.getByLabel('Váha').fill('87,2');
+  await page.getByLabel('Vek').fill('29');
+  await page.getByLabel(/^3\. Konkrétny cieľ/).fill('schudnúť 10 kg za 20 týždňov');
+  await page.getByLabel(/^8\. Obľúbené jedlá/).fill('špagety, 2× týždenne');
+  await page.getByText('Vyplnené 5 z 11').waitFor();
+  assert.equal(await page.getByText('Vyplň, prosím').count(), 0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dotaznik.png`, fullPage: true });
+  const w = await wideElements(page);
+  assert.ok(w.scrollW <= w.W, 'nič nepreteká: ' + w.out.join(', '));
+  await page.getByRole('button', { name: 'Odoslať dotazník' }).click();
+  await page.waitForTimeout(400);
+  const rpc = mock.writes.find((x) => x.method === 'RPC' && x.table === 'submit_intake');
+  assert.deepEqual(rpc.body.p_answers, { height: '168', weight: '87,2', age: '29', goal: 'schudnúť 10 kg za 20 týždňov', favorite_foods: 'špagety, 2× týždenne' });
+}, 'light', (fx) => { fx.intake_forms = [{ id: 'if1', trainer_id: TRAINER.id, client_id: 'cl1', status: 'sent', answers: {}, sent_at: TODAY, submitted_at: null }]; });
+
+await scenario('tréner vidí odpovede z dotazníka', TRAINER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/t/klienti/cl1`);
+  await page.getByText('Telesné parametre: Výška 168 cm · Váha 87,2 kg · Vek 29 rokov').waitFor();
+  await page.getByText('5. Zaradenie mäsa, mliečnych výrobkov a pečiva').waitFor();
+  await page.getByText('mäso denne, pečivo len ráno').waitFor();
+}, 'light', (fx) => { fx.intake_forms = [{ id: 'if1', trainer_id: TRAINER.id, client_id: 'cl1', status: 'submitted', sent_at: TODAY, submitted_at: new Date().toISOString(),
+  answers: { height: '168', weight: '87,2', age: '29', meat_dairy_bread: 'mäso denne, pečivo len ráno', experience: 'staršia odpoveď' } }]; });
+
 await scenario('klient vidí zakúpený program', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/k`);
   await page.getByText('Moje programy').waitFor();

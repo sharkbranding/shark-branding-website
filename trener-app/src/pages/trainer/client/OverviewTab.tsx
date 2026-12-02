@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { supabase, must } from '../../../lib/supabase';
 import { useLoad } from '../../../lib/hooks';
 import { fmtDate, fmtDateTime, timeAgo, today } from '../../../lib/dates';
-import { INTAKE_QUESTIONS, PLAN_STATUS_LABEL } from '../../../lib/labels';
+import { INTAKE_LEGACY, INTAKE_QUESTIONS, PLAN_STATUS_LABEL } from '../../../lib/labels';
 import type { Appointment, Checkin, Client, ClientNote, IntakeForm, MealPlan, PackageUsage, TrainingPlan } from '../../../lib/types';
 import { Badge, Button, Card, Empty, Icon, Modal, Textarea, useAction } from '../../../components/ui';
 import { ClientForm, type ClientDraft } from '../../../components/ClientForm';
@@ -14,10 +14,18 @@ import { InBodyCard } from '../../../components/InBody';
 export function IntakeAnswers({ intake }: { intake: IntakeForm | null | undefined }) {
   if (!intake) return <p className="muted small">Dotazník nebol odoslaný.</p>;
   if (intake.status !== 'submitted') return <p className="muted small">Dotazník odoslaný {fmtDate(intake.sent_at.slice(0, 10))}, čaká na vyplnenie.</p>;
+  const a = intake.answers ?? {};
+  const known = new Set(INTAKE_QUESTIONS.map((q) => q.key));
+  const body = INTAKE_QUESTIONS.filter((q) => q.number && a[q.key]).map((q) => `${q.label} ${a[q.key]} ${q.number!.unit}`).join(' · ');
+  const rows = [
+    ...INTAKE_QUESTIONS.filter((q) => !q.number && a[q.key]).map((q) => ({ key: q.key, label: q.label })),
+    ...Object.keys(a).filter((k) => !known.has(k) && a[k]).map((k) => ({ key: k, label: INTAKE_LEGACY[k] ?? k })),
+  ];
   return (
     <div className="stack-sm small">
-      {INTAKE_QUESTIONS.filter((q) => intake.answers[q.key]).map((q) => (
-        <div key={q.key}><div className="muted">{q.label}</div><div className="pre">{intake.answers[q.key]}</div></div>
+      {body && <div className="intake-body"><b>Telesné parametre:</b> {body}</div>}
+      {rows.map((q) => (
+        <div key={q.key}><div className="muted">{q.label}</div><div className="pre">{a[q.key]}</div></div>
       ))}
       <span className="muted">Vyplnené {fmtDateTime(intake.submitted_at)}</span>
     </div>

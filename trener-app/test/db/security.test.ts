@@ -567,3 +567,21 @@ describe('fotky pred/po a návyky', () => {
     await as(ids.trainer2, (q) => expectDenied(q(`select add_default_habits($1)`, [ids.peter])));
   });
 });
+
+describe('dotazník trénera', () => {
+  it('výška, váha a vek z dotazníka sa uložia ku klientovi', async () => {
+    await db.query(`insert into intake_forms (trainer_id, client_id, status, answers) values ($1, $2, 'sent', '{}')
+                    on conflict (client_id) do update set status = 'sent', answers = '{}', submitted_at = null`, [ids.trainer, ids.peter]);
+    await db.query(`update clients set height_cm = null, birth_date = null where id = $1`, [ids.peter]);
+    await db.query(`delete from body_measurements where client_id = $1`, [ids.peter]);
+    await as(ids.peterUser, async (q) => {
+      await q(`select submit_intake($1)`, [JSON.stringify({ height: '168', weight: '87,2', age: '29', typical_day: '7:00 vajcia', goal: '-10 kg za 20 týždňov' })]);
+      const c = (await q(`select height_cm, date_part('year', age(birth_date)) age from clients where id = $1`, [ids.peter])).rows[0];
+      expect(Number(c.height_cm)).toBe(168);
+      expect(Number(c.age)).toBe(29);
+      const m = (await q(`select weight_kg, note from body_measurements where client_id = $1`, [ids.peter])).rows;
+      expect(m.map((x) => [Number(x.weight_kg), x.note])).toEqual([[87.2, 'z dotazníka']]);
+      expect((await q(`select answers->>'goal' g, status from intake_forms where client_id = $1`, [ids.peter])).rows[0]).toEqual({ g: '-10 kg za 20 týždňov', status: 'submitted' });
+    });
+  });
+});
