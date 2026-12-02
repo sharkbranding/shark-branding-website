@@ -1,0 +1,172 @@
+/**
+ * UI test v prehliadači (Playwright) proti napodobenému Supabase API.
+ * Spustenie: npm run test:ui  (zostaví aplikáciu s testovacou adresou a spustí vite preview)
+ * Overuje: úpravu budúceho týždňa, prepočet jedálnička po zmene gramáže, upozornenie na alergén,
+ * zápis tréningu klientom na mobile a prehľad trénera.
+ */
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { createMock, sessionScript } from './mock-supabase.mjs';
+
+const BASE = 'http://localhost:4173';
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
+const TODAY = iso(new Date());
+const MONDAY = addDays(TODAY, -((new Date().getDay() + 6) % 7));
+
+const TRAINER = { id: '00000000-0000-0000-0000-0000000000t1', email: 'trener@demo.sk' };
+const CLIENT_USER = { id: '00000000-0000-0000-0000-0000000000c1', email: 'jana@demo.sk' };
+
+function fixtures() {
+  const client = {
+    id: 'cl1', trainer_id: TRAINER.id, user_id: CLIENT_USER.id, full_name: 'Jana Horváthová', email: 'jana@demo.sk', phone: null, birth_date: null, height_cm: 168,
+    status: 'active', cooperation: 'online', goal: 'Schudnúť 6 kg', experience: null, availability: null, equipment: 'Posilňovňa', limitations: 'Citlivé kríže',
+    food_preferences: 'Ryby áno', allergies: ['orechy'], intolerances: ['laktóza'], mod_training: true, mod_nutrition: true, mod_checkins: true, mod_calendar: true,
+    mod_messages: true, mod_progress: true, checkin_weekday: 6, checkin_every_weeks: 1, checkin_start: addDays(MONDAY, -14), checkin_metrics: ['weight', 'energy'],
+    checkin_questions: [], invited_at: null, created_at: TODAY,
+  };
+  const ex = (id, name) => ({ id, trainer_id: null, name, muscle_group: 'nohy', equipment: 'veľká činka', video_url: null, instructions: 'Chrbát rovno.' });
+  const exercises = [ex('e1', 'Drep s veľkou činkou'), ex('e2', 'Rumunský mŕtvy ťah')];
+  const we = (id, workout_id, e, pos, sets, load) => ({ id, workout_id, exercise_id: e.id, position: pos, group_type: 'single', group_key: null, group_rounds: null, sets, reps: '8',
+    load_kg: load, load_note: null, rest_sec: 120, tempo: null, rpe: null, rir: 2, notes: null, video_url: null, substitute_exercise_id: null, exercise: e, substitute: null });
+  const plan = { id: 'p1', trainer_id: TRAINER.id, client_id: 'cl1', is_template: false, name: 'Horná / dolná', description: null, start_date: addDays(MONDAY, -7), weeks: 4,
+    training_days: [0, 3], status: 'published', published_at: TODAY, created_at: TODAY, updated_at: TODAY };
+  const planRef = { client_id: 'cl1', status: 'published', is_template: false };
+  const workouts = [
+    { id: 'w-cur', plan: planRef, plan_id: 'p1', week: 2, weekday: 0, position: 0, name: 'Dolná A', notes: null, scheduled_date: MONDAY, exercises: [we('we1', 'w-cur', exercises[0], 0, 3, 60)] },
+    { id: 'w-next', plan: planRef, plan_id: 'p1', week: 3, weekday: 0, position: 0, name: 'Dolná A', notes: null, scheduled_date: addDays(MONDAY, 7), exercises: [we('we2', 'w-next', exercises[0], 0, 3, 62.5), we('we3', 'w-next', exercises[1], 1, 3, 50)] },
+    { id: 'w-today', plan_id: 'p1', week: 2, weekday: 3, position: 0, name: 'Dnešný tréning', notes: 'Rozcvička 5 min', scheduled_date: TODAY, plan,
+      exercises: [we('we4', 'w-today', exercises[0], 0, 2, 60)] },
+  ];
+  const foods = [
+    { id: 'f-rice', trainer_id: null, name: 'Ryža basmati', category: 'obilniny', basis: '100g', portion_name: null, portion_grams: null, kcal: 351, protein: 8, fat: 0.8, carbs: 77, values_state: 'raw', cooked_ratio: 2.6, allergens: [] },
+    { id: 'f-ch', trainer_id: null, name: 'Kuracie prsia', category: 'mäso', basis: '100g', portion_name: null, portion_grams: null, kcal: 110, protein: 23.1, fat: 1.2, carbs: 0, values_state: 'raw', cooked_ratio: 0.75, allergens: [] },
+    { id: 'f-alm', trainer_id: null, name: 'Mandle', category: 'orechy', basis: '100g', portion_name: null, portion_grams: null, kcal: 579, protein: 21.2, fat: 49.9, carbs: 21.6, values_state: 'raw', cooked_ratio: null, allergens: ['orechy'] },
+  ];
+  const mealPlan = { id: 'mp1', trainer_id: TRAINER.id, client_id: 'cl1', is_template: false, name: 'Jedálniček – redukcia', mode: 'both', status: 'draft', start_date: TODAY, end_date: null,
+    training_kcal: 1800, training_protein: 130, training_fat: 60, training_carbs: 180, rest_kcal: 1600, rest_protein: 130, rest_fat: 60, rest_carbs: 140, notes: null, published_at: null, updated_at: TODAY };
+  const mealDays = [{ id: 'd1', plan_id: 'mp1', position: 0, name: 'Tréningový deň', day_type: 'training', weekdays: [0, 3], meals: [
+    { id: 'm1', day_id: 'd1', position: 0, name: 'Obed', time_label: '12:00', servings: 1, instructions: null, note: null, alternative: null, items: [
+      { id: 'i1', meal_id: 'm1', food_id: 'f-rice', grams: 60, state: 'raw', position: 0, note: null, substitute_food_id: null, substitute_grams: null },
+      { id: 'i2', meal_id: 'm1', food_id: 'f-ch', grams: 150, state: 'raw', position: 1, note: null, substitute_food_id: null, substitute_grams: null },
+      { id: 'i3', meal_id: 'm1', food_id: 'f-alm', grams: 20, state: 'raw', position: 2, note: null, substitute_food_id: null, substitute_grams: null },
+    ] }] }];
+  return {
+    profiles: [{ id: TRAINER.id, role: 'trainer', full_name: 'Tomáš Tréner', email: TRAINER.email }, { id: CLIENT_USER.id, role: 'client', full_name: 'Jana Horváthová', email: CLIENT_USER.email }],
+    clients: [client], exercises, training_plans: [plan], plan_workouts: workouts, workout_exercises: workouts.flatMap((w) => w.exercises),
+    workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
+    foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [], checkins: [], messages: [], package_usage: [], payments: [], client_notes: [], message_templates: [], comments: [],
+  };
+}
+
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', '4173', '--strictPort', '--outDir', 'dist-test'], { stdio: 'pipe' });
+await new Promise((res, rej) => {
+  server.stdout.on('data', (d) => { if (String(d).includes('4173')) res(); });
+  server.on('exit', (c) => rej(new Error('vite preview skončil ' + c)));
+  setTimeout(() => rej(new Error('vite preview nenaštartoval')), 20000);
+});
+
+const browser = await chromium.launch();
+const results = [];
+async function scenario(name, user, viewport, fn) {
+  const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava' });
+  const mock = createMock(fixtures(), {
+    shift_workouts: () => 2,
+  });
+  await ctx.route('http://localhost:54321/**', mock.handle);
+  await ctx.addInitScript(sessionScript(user));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await fn(page, mock);
+    assert.deepEqual(errors, [], 'chyby v prehliadači');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name.replace(/\W+/g, '-')}.png`, fullPage: true });
+    results.push(['✓', name]);
+  } catch (e) {
+    await page.screenshot({ path: `test/e2e/fail-${name.replace(/\W+/g, '-')}.png` }).catch(() => {});
+    results.push(['✗', name, e.message]);
+  } finally {
+    await ctx.close();
+  }
+}
+
+await scenario('prehľad trénera a rýchle akcie', TRAINER, { width: 1280, height: 900 }, async (page) => {
+  await page.goto(`${BASE}/t`);
+  await page.getByText('Pridať klienta').first().waitFor();
+  for (const t of ['Vytvoriť tréning', 'Vytvoriť jedálniček', 'Zapísať platbu', 'Dnešné termíny', 'Treba vybaviť']) await page.getByText(t).first().waitFor();
+  await page.getByText('Dnešný tréning').first().waitFor(); // tréning klienta naplánovaný na dnes
+});
+
+await scenario('tréner upraví budúci týždeň a presunie ho', TRAINER, { width: 1400, height: 1000 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/plan/p1`);
+  await page.getByRole('button', { name: /3\. týždeň/ }).click();
+  await page.getByText('Budúci týždeň').waitFor();
+  await page.getByText(/Naposledy .*57,?5? kg × 8|Naposledy .*57.5 kg × 8/).first().waitFor();
+  const sets = page.locator('.ex-row').first().getByLabel('Série');
+  await sets.fill('5');
+  await sets.blur();
+  await page.waitForTimeout(300);
+  const patch = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'workout_exercises');
+  assert.ok(patch, 'PATCH workout_exercises neodoslaný');
+  assert.deepEqual(patch.body, { sets: 5 });
+  assert.equal(patch.filters.id, 'eq.we2');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Presunúť týždeň' }).click();
+  await page.getByRole('dialog').getByLabel('O koľko dní').fill('2');
+  await page.getByRole('dialog').getByRole('button', { name: 'Presunúť' }).click();
+  await page.waitForTimeout(300);
+  const rpc = mock.writes.find((w) => w.method === 'RPC' && w.table === 'shift_workouts');
+  assert.deepEqual(rpc.body, { p_plan: 'p1', p_days: 2, p_week: 3, p_workout: null, p_from_week: null });
+});
+
+await scenario('jedálniček sa prepočíta po zmene gramáže a upozorní na alergén', TRAINER, { width: 1400, height: 1000 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/jedalnicek/mp1`);
+  const total = page.getByTestId('meal-total-m1');
+  // 60 g ryže (210,6) + 150 g kuracieho (165) + 20 g mandlí (115,8) = 491 kcal
+  await total.getByText('491 kcal').waitFor();
+  await page.getByText('⚠ orechy').first().waitFor();
+  const grams = page.getByLabel('Gramáž Ryža basmati');
+  await grams.fill('100');
+  // bez uloženia sa hneď prepočíta jedlo aj deň: 351 + 165 + 115,8 = 632 kcal
+  await total.getByText('632 kcal').waitFor();
+  await page.locator('.stat-value', { hasText: '632' }).waitFor();
+  await grams.blur();
+  await page.waitForTimeout(300);
+  const patch = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'meal_items');
+  assert.deepEqual(patch.body, { grams: 100 });
+  assert.equal(patch.filters.id, 'eq.i1');
+  // zmena stavu na pripravené: 100 g varenej ryže = 38,5 g surovej → 135 kcal
+  await page.locator('tr', { hasText: 'Ryža basmati' }).locator('select').selectOption('cooked');
+  await total.getByText('416 kcal').waitFor();
+});
+
+await scenario('klient na mobile zapíše tréning', CLIENT_USER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('Dnešný tréning').waitFor();
+  await page.getByRole('link', { name: /Začať tréning/ }).first().click();
+  await page.getByText('Rozcvička 5 min').waitFor();
+  await page.getByLabel('Drep s veľkou činkou séria 1 kg').fill('62,5');
+  await page.getByLabel('Drep s veľkou činkou séria 2 opakovania').fill('7');
+  await page.getByPlaceholder('Ako sa ti cvičilo').fill('Super tréning');
+  await page.getByRole('button', { name: 'Označiť ako splnený' }).click();
+  await page.waitForURL(`${BASE}/k/trening`);
+  const log = mock.writes.find((w) => w.method === 'POST' && w.table === 'workout_logs');
+  assert.equal(log.body.completed, true);
+  assert.equal(log.body.workout_id, 'w-today');
+  assert.equal(log.body.comment, 'Super tréning');
+  const sets = mock.writes.find((w) => w.method === 'POST' && w.table === 'set_logs').body;
+  assert.deepEqual(sets.map((s) => [s.set_no, s.reps, s.load_kg]), [[1, 8, 62.5], [2, 7, 60]]);
+});
+
+await scenario('klient nevidí zónu trénera', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/t/klienti`);
+  await page.waitForURL(`${BASE}/k`);
+});
+
+await browser.close();
+server.kill();
+for (const r of results) console.log(r.join(' '));
+if (results.some((r) => r[0] === '✗')) process.exit(1);

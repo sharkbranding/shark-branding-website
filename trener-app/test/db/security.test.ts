@@ -1,0 +1,346 @@
+/**
+ * Testy prístupových práv a databázovej logiky na skutočnom PostgreSQL s migráciami.
+ * Spúšťa sa cez `npm run test:db` (test/db/run.sh).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error('TEST_DATABASE_URL nie je nastavené – spúšťajte cez npm run test:db');
+const db = new pg.Client({ connectionString: url });
+
+type Ids = { trainer: string; trainer2: string; peterUser: string; janaUser: string; evaUser: string;
+  peter: string; jana: string; eva: string; lucia: string; martin: string };
+const ids = {} as Ids;
+
+async function createUser(email: string, role: 'trainer' | 'client', name: string) {
+  const r = await db.query(
+    `insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`,
+    [email, JSON.stringify({ role, full_name: name })]);
+  return r.rows[0].id as string;
+}
+
+/** Spustí dotazy v mene používateľa (rola authenticated + JWT claims), vždy s rollbackom. */
+async function as<T>(userId: string | null, fn: (q: (sql: string, params?: unknown[]) => Promise<pg.QueryResult>) => Promise<T>): Promise<T> {
+  await db.query('begin');
+  try {
+    if (userId) {
+      await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated' })]);
+      await db.query('set local role authenticated');
+    } else {
+      await db.query('set local role anon');
+    }
+    return await fn((sql, params) => db.query(sql, params as unknown[]));
+  } finally {
+    await db.query('rollback');
+  }
+}
+
+/** Ako `as`, ale zmeny potvrdí. */
+async function asCommit<T>(userId: string, fn: (q: (sql: string, params?: unknown[]) => Promise<pg.QueryResult>) => Promise<T>): Promise<T> {
+  await db.query('begin');
+  try {
+    await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated' })]);
+    await db.query('set local role authenticated');
+    const res = await fn((sql, params) => db.query(sql, params as unknown[]));
+    await db.query('commit');
+    return res;
+  } catch (e) {
+    await db.query('rollback');
+    throw e;
+  }
+}
+
+async function expectDenied(p: Promise<unknown>) {
+  await expect(p).rejects.toThrow(/row-level security|permission denied|violates|Nemáte prístup|neexistuje/);
+}
+
+const CLIENT_TABLES = ['client_notes', 'intake_forms', 'training_plans', 'workout_logs', 'set_logs', 'meal_plans',
+  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments'];
+
+beforeAll(async () => {
+  await db.connect();
+  ids.trainer = await createUser('trener@demo.sk', 'trainer', 'Tomáš Tréner');
+  ids.trainer2 = await createUser('iny.trener@demo.sk', 'trainer', 'Iný Tréner');
+  ids.peterUser = await createUser('peter@demo.sk', 'client', 'Peter Novák');
+  ids.janaUser = await createUser('jana@demo.sk', 'client', 'Jana Horváthová');
+  ids.evaUser = await createUser('eva@demo.sk', 'client', 'Eva (iný tréner)');
+  await db.query('select seed_demo_trainer($1)', [ids.trainer]);
+  ids.peter = (await db.query('select seed_demo_personal($1,$2) id', [ids.trainer, ids.peterUser])).rows[0].id;
+  ids.jana = (await db.query('select seed_demo_online($1,$2) id', [ids.trainer, ids.janaUser])).rows[0].id;
+  await db.query('select seed_demo_trainer($1)', [ids.trainer2]);
+  ids.eva = (await db.query('select seed_demo_online($1,$2) id', [ids.trainer2, ids.evaUser])).rows[0].id;
+  ids.lucia = (await db.query(`select id from clients where full_name = 'Lucia Bieliková' and trainer_id = $1`, [ids.trainer])).rows[0].id;
+  ids.martin = (await db.query(`select id from clients where full_name = 'Martin Kováč'`)).rows[0].id;
+});
+
+afterAll(async () => { await db.end(); });
+
+describe('ukážkové dáta', () => {
+  it('vytvorí oddelené dáta pre osobné tréningy a online koučing', async () => {
+    const r = await db.query(`select full_name, cooperation, mod_nutrition, mod_checkins from clients where trainer_id = $1 order by full_name`, [ids.trainer]);
+    expect(r.rows.map((x) => [x.full_name, x.cooperation])).toEqual([
+      ['Jana Horváthová', 'online'], ['Lucia Bieliková', 'online'], ['Martin Kováč', 'personal'], ['Peter Novák', 'personal']]);
+    const profiles = await db.query(`select role from profiles where id = any($1) order by role`, [[ids.trainer, ids.peterUser]]);
+    expect(profiles.rows.map((x) => x.role)).toEqual(['client', 'trainer']);
+  });
+});
+
+describe('klient vidí iba svoje údaje', () => {
+  for (const who of ['peter', 'jana', 'eva'] as const) {
+    it(`${who}: každý riadok vo všetkých tabuľkách patrí jemu`, async () => {
+      const user = ids[`${who}User` as const];
+      const client = ids[who];
+      await as(user, async (q) => {
+        for (const t of CLIENT_TABLES) {
+          const r = await q(`select client_id from ${t}`);
+          for (const row of r.rows) expect(row.client_id, `${who} vidí cudzí riadok v ${t}`).toBe(client);
+        }
+        const clients = await q('select id from clients');
+        expect(clients.rows.map((r) => r.id)).toEqual([client]);
+        const notes = await q('select * from client_notes');
+        expect(notes.rowCount, 'interné poznámky sú iba pre trénera').toBe(0);
+        const pays = await q('select * from payments');
+        expect(pays.rowCount).toBe(0);
+      });
+    });
+  }
+
+  it('klient vidí iba zverejnené plány a iba sprístupnené moduly', async () => {
+    // Peter nemá sprístupnený jedálniček ani check-iny
+    await as(ids.peterUser, async (q) => {
+      expect((await q('select * from meal_plans')).rowCount).toBe(0);
+      expect((await q('select * from checkins')).rowCount).toBe(0);
+      expect((await q('select * from training_plans')).rowCount).toBe(1);
+      expect((await q('select * from workout_exercises')).rowCount).toBeGreaterThan(0);
+    });
+    // Jana vidí len zverejnený jedálniček (nie šablónu trénera)
+    await as(ids.janaUser, async (q) => {
+      const mp = await q('select status, client_id from meal_plans');
+      expect(mp.rows).toEqual([{ status: 'published', client_id: ids.jana }]);
+      const meals = await q('select count(*)::int n from meals');
+      expect(meals.rows[0].n).toBe(7);
+    });
+    // Po skrytí plánu (koncept) ho klient nevidí
+    await db.query(`update meal_plans set status = 'draft' where client_id = $1`, [ids.jana]);
+    await as(ids.janaUser, async (q) => {
+      expect((await q('select * from meal_plans')).rowCount).toBe(0);
+      expect((await q('select * from meal_items')).rowCount).toBe(0);
+    });
+    await db.query(`update meal_plans set status = 'published' where client_id = $1`, [ids.jana]);
+  });
+
+  it('klient nemôže zapisovať do cudzích údajov', async () => {
+    const peterWorkout = (await db.query(
+      `select w.id from plan_workouts w join training_plans p on p.id = w.plan_id where p.client_id = $1 limit 1`, [ids.peter])).rows[0].id;
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into workout_logs (trainer_id, client_id, workout_id) values ($1, $2, $3)`, [ids.trainer, ids.peter, peterWorkout]));
+    });
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into workout_logs (trainer_id, client_id, workout_id) values ($1, $2, $3)`, [ids.trainer, ids.jana, peterWorkout]));
+    });
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into messages (trainer_id, client_id, body) values ($1, $2, 'ahoj')`, [ids.trainer, ids.peter]));
+    });
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into messages (trainer_id, client_id, body, kind) values ($1, $2, 'x', 'reminder')`, [ids.trainer, ids.jana]));
+    });
+    await as(ids.peterUser, async (q) => {
+      // Peter nemá check-iny sprístupnené
+      await expectDenied(q(`insert into checkins (trainer_id, client_id, period_date) values ($1, $2, current_date)`, [ids.trainer, ids.peter]));
+    });
+    await as(ids.janaUser, async (q) => {
+      const upd = await q(`update clients set mod_nutrition = false, trainer_id = $1 where id = $2`, [ids.trainer2, ids.jana]);
+      expect(upd.rowCount, 'klient nemôže meniť svoj profil spolupráce').toBe(0);
+      const del = await q(`delete from training_plans`);
+      expect(del.rowCount).toBe(0);
+    });
+  });
+
+  it('klient nemôže zmeniť odpoveď trénera ani vyhodnotený check-in', async () => {
+    await as(ids.janaUser, async (q) => {
+      const open = await q(`update checkins set trainer_reply = 'hack', client_note = 'doplnené' where reviewed_at is null returning trainer_reply, client_note`);
+      expect(open.rows).toEqual([{ trainer_reply: null, client_note: 'doplnené' }]);
+      const reviewed = await q(`update checkins set weight_kg = 50 where reviewed_at is not null`);
+      expect(reviewed.rowCount).toBe(0);
+    });
+  });
+
+  it('klient môže odoslať check-in a zapísať tréning', async () => {
+    const workout = (await db.query(
+      `select w.id from plan_workouts w join training_plans p on p.id = w.plan_id
+       where p.client_id = $1 and not exists (select 1 from workout_logs l where l.workout_id = w.id)
+       order by scheduled_date desc limit 1`, [ids.jana])).rows[0].id;
+    await as(ids.janaUser, async (q) => {
+      await q(`insert into checkins (trainer_id, client_id, period_date, weight_kg, trainer_reply) values ($1, $2, current_date + 7, 72.1, 'x')`, [ids.trainer, ids.jana]);
+      const c = await q(`select trainer_reply, weight_kg from checkins where period_date = current_date + 7`);
+      expect(c.rows[0]).toEqual({ trainer_reply: null, weight_kg: '72.1' });
+      const log = await q(`insert into workout_logs (trainer_id, client_id, workout_id, completed) values ($1, $2, $3, true) returning id, prescription`, [ids.trainer, ids.jana, workout]);
+      expect(log.rows[0].prescription.exercises.length).toBeGreaterThan(0);
+      // pokus podvrhnúť trainer_id / client_id v sérii sa prepíše podľa záznamu
+      const s = await q(`insert into set_logs (trainer_id, client_id, log_id, set_no, reps, load_kg) values ($1, $2, $3, 1, 10, 20) returning client_id`, [ids.trainer2, ids.peter, log.rows[0].id]);
+      expect(s.rows[0].client_id).toBe(ids.jana);
+    });
+  });
+
+  it('úložisko: klient pracuje iba vo svojom priečinku', async () => {
+    await as(ids.janaUser, async (q) => {
+      await q(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [`${ids.trainer}/${ids.jana}/videos/drep.mp4`]);
+    });
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [`${ids.trainer}/${ids.peter}/videos/drep.mp4`]));
+    });
+    await db.query(`insert into storage.objects (bucket_id, name) values ('media', $1), ('media', $2), ('media', $3)`,
+      [`${ids.trainer}/${ids.peter}/photos/a.jpg`, `${ids.trainer}/${ids.jana}/photos/b.jpg`, `${ids.trainer}/library/c.mp4`]);
+    await as(ids.janaUser, async (q) => {
+      const r = await q(`select name from storage.objects order by name`);
+      expect(r.rows.map((x) => x.name)).toEqual([`${ids.trainer}/${ids.jana}/photos/b.jpg`, `${ids.trainer}/library/c.mp4`]);
+    });
+    await as(ids.trainer2, async (q) => {
+      expect((await q(`select * from storage.objects`)).rowCount).toBe(0);
+    });
+  });
+
+  it('anonymný používateľ nevidí nič', async () => {
+    await as(null, async (q) => {
+      await expectDenied(q('select * from clients'));
+    });
+  });
+});
+
+describe('oddelenie trénerov', () => {
+  it('tréner vidí iba svojich klientov a nemôže zapisovať k cudzím', async () => {
+    await as(ids.trainer2, async (q) => {
+      const r = await q('select id from clients');
+      expect(r.rows.map((x) => x.id)).not.toContain(ids.jana);
+      for (const t of CLIENT_TABLES) {
+        const rows = await q(`select client_id from ${t} where client_id = any($1)`, [[ids.jana, ids.peter, ids.lucia, ids.martin]]);
+        expect(rows.rowCount, t).toBe(0);
+      }
+      expect((await q('select * from message_templates where trainer_id = $1', [ids.trainer])).rowCount).toBe(0);
+    });
+    await as(ids.trainer2, async (q) => {
+      await expectDenied(q(`insert into training_plans (trainer_id, client_id, name) values ($1, $2, 'x')`, [ids.trainer2, ids.jana]));
+    });
+    await as(ids.trainer2, async (q) => {
+      await expectDenied(q(`insert into messages (trainer_id, client_id, body) values ($1, $2, 'x')`, [ids.trainer2, ids.jana]));
+    });
+    const janaPlan = (await db.query(`select id from training_plans where client_id = $1`, [ids.jana])).rows[0].id;
+    await as(ids.trainer2, async (q) => {
+      await expectDenied(q(`select copy_training_plan($1, null, null)`, [janaPlan]));
+    });
+    await as(ids.trainer2, async (q) => {
+      await expectDenied(q(`select shift_workouts($1, 7)`, [janaPlan]));
+    });
+    const janaWorkout = (await db.query(`select id from plan_workouts where plan_id = $1 limit 1`, [janaPlan])).rows[0].id;
+    await as(ids.trainer2, async (q) => {
+      const myPlan = (await q(`insert into training_plans (trainer_id, is_template, name) values ($1, true, 'x') returning id`, [ids.trainer2])).rows[0].id;
+      await expectDenied(q(`insert into plan_workouts (trainer_id, plan_id) values ($1, $2)`, [ids.trainer2, janaPlan]));
+      void myPlan;
+    });
+    await as(ids.trainer2, async (q) => {
+      const upd = await q(`update workout_exercises set sets = 99 where workout_id = $1`, [janaWorkout]);
+      expect(upd.rowCount).toBe(0);
+    });
+  });
+});
+
+describe('úprava budúceho týždňa', () => {
+  it('tréner upraví a presunie budúci týždeň, odcvičené tréningy ostanú nezmenené', async () => {
+    const plan = (await db.query(`select id, start_date from training_plans where client_id = $1`, [ids.peter])).rows[0];
+    // aktuálny týždeň plánu = 4 (začiatok pred 3 týždňami) → budúci týždeň = 5
+    const before = await db.query(
+      `select id, week, scheduled_date::text d, exists (select 1 from workout_logs l where l.workout_id = w.id) logged
+       from plan_workouts w where plan_id = $1 order by scheduled_date`, [plan.id]);
+    const nextWeek = before.rows.filter((r) => r.week === 5);
+    expect(nextWeek.length).toBe(3);
+    const logged = before.rows.filter((r) => r.logged);
+    expect(logged.length).toBeGreaterThan(5);
+    const loggedLog = (await db.query(`select id, prescription from workout_logs where workout_id = $1`, [logged[0].id])).rows[0];
+
+    await asCommit(ids.trainer, async (q) => {
+      // úprava zadania v budúcom týždni
+      const ex = await q(`update workout_exercises set sets = 5, reps = '3', load_kg = 95
+                          where workout_id = $1 and position = 0 returning id`, [nextWeek[0].id]);
+      expect(ex.rowCount).toBe(1);
+      // presun celého budúceho týždňa o 2 dni (klient cestuje)
+      const moved = await q(`select shift_workouts($1, 2, 5) n`, [plan.id]);
+      expect(moved.rows[0].n).toBe(3);
+      // pokus presunúť celý plán o 1 deň: odcvičené tréningy sa nepohnú
+      await q(`select shift_workouts($1, 1, null, null, 1)`, [plan.id]);
+      // úprava tréningu, ktorý klient už odcvičil
+      await q(`update workout_exercises set sets = 1 where workout_id = $1`, [logged[0].id]);
+    });
+
+    const after = await db.query(`select id, scheduled_date::text d from plan_workouts where plan_id = $1`, [plan.id]);
+    const byId = new Map(after.rows.map((r) => [r.id, r.d]));
+    for (const r of nextWeek) {
+      const exp = new Date(r.d + 'T00:00:00Z'); exp.setUTCDate(exp.getUTCDate() + 3);
+      expect(byId.get(r.id)).toBe(exp.toISOString().slice(0, 10));
+    }
+    for (const r of logged) expect(byId.get(r.id), 'odcvičený tréning sa nepresúva').toBe(r.d);
+
+    // pôvodné zadanie odcvičeného tréningu ostáva v zázname
+    const logAfter = (await db.query(`select prescription from workout_logs where id = $1`, [loggedLog.id])).rows[0];
+    expect(logAfter.prescription).toEqual(loggedLog.prescription);
+    expect(logAfter.prescription.exercises[0].sets).not.toBe(1);
+
+    // klient vidí upravené zadanie
+    await as(ids.peterUser, async (q) => {
+      const r = await q(`select sets, reps, load_kg from workout_exercises where workout_id = $1 and position = 0`, [nextWeek[0].id]);
+      expect(r.rows[0]).toEqual({ sets: 5, reps: '3', load_kg: '95.00' });
+    });
+  });
+
+  it('kopírovanie týždňa a priradenie šablóny vytvorí samostatnú kópiu', async () => {
+    await asCommit(ids.trainer, async (q) => {
+      const tpl = (await q(`select id from training_plans where is_template and name like 'Full body%'`)).rows[0].id;
+      const copy = (await q(`select copy_training_plan($1, $2, '2027-01-04') id`, [tpl, ids.lucia])).rows[0].id;
+      const w = await q(`select scheduled_date::text d, weekday from plan_workouts where plan_id = $1 and week = 1 order by weekday`, [copy]);
+      expect(w.rows.map((r) => r.d)).toEqual(['2027-01-04', '2027-01-06', '2027-01-08']);
+      await q(`update workout_exercises set sets = 7 where workout_id in (select id from plan_workouts where plan_id = $1)`, [copy]);
+      const tplSets = await q(`select count(*)::int n from workout_exercises we join plan_workouts w on w.id = we.workout_id
+                               where w.plan_id = $1 and we.sets = 7`, [tpl]);
+      expect(tplSets.rows[0].n, 'šablóna sa úpravou kópie nemení').toBe(0);
+      const n = (await q(`select copy_week($1, 1, 6) n`, [copy])).rows[0].n;
+      expect(n).toBe(3);
+      const weeks = (await q(`select weeks from training_plans where id = $1`, [copy])).rows[0].weeks;
+      expect(weeks).toBe(6);
+    });
+  });
+});
+
+describe('balíky a termíny', () => {
+  it('absolvovaný termín odpočíta jednotku, oprava stavu ju vráti, pri zrušení rozhoduje tréner', async () => {
+    const usage = async () => (await db.query(`select sessions_used, sessions_left from package_usage where client_id = $1`, [ids.peter])).rows[0];
+    const start = await usage();
+    expect(start).toEqual({ sessions_used: 5, sessions_left: 5 });
+    const appt = (await db.query(`select id from appointments where client_id = $1 and status = 'scheduled' and package_id is not null order by starts_at limit 1`, [ids.peter])).rows[0].id;
+    await asCommit(ids.trainer, async (q) => { await q(`update appointments set status = 'completed' where id = $1`, [appt]); });
+    expect(await usage()).toEqual({ sessions_used: 6, sessions_left: 4 });
+    await asCommit(ids.trainer, async (q) => { await q(`update appointments set status = 'scheduled' where id = $1`, [appt]); });
+    expect(await usage()).toEqual({ sessions_used: 5, sessions_left: 5 });
+    await asCommit(ids.trainer, async (q) => { await q(`update appointments set status = 'no_show', deducted = true where id = $1`, [appt]); });
+    expect(await usage()).toEqual({ sessions_used: 6, sessions_left: 4 });
+    await asCommit(ids.trainer, async (q) => { await q(`update appointments set status = 'cancelled', deducted = false where id = $1`, [appt]); });
+    expect(await usage()).toEqual({ sessions_used: 5, sessions_left: 5 });
+  });
+});
+
+describe('jedálniček', () => {
+  it('zmena porcie prepočíta gramáže a kópia dňa je nezávislá', async () => {
+    await asCommit(ids.trainer, async (q) => {
+      const meal = (await q(`select m.id from meals m join meal_days d on d.id = m.day_id join meal_plans p on p.id = d.plan_id
+                             where p.client_id = $1 and m.name like 'Obed – losos%'`, [ids.jana])).rows[0].id;
+      const before = (await q(`select grams from meal_items where meal_id = $1 order by position`, [meal])).rows.map((r) => Number(r.grams));
+      await q(`select scale_meal($1, 1.5)`, [meal]);
+      const after = (await q(`select grams from meal_items where meal_id = $1 order by position`, [meal])).rows.map((r) => Number(r.grams));
+      expect(after).toEqual(before.map((g) => Math.round(g * 1.5)));
+      const day = (await q(`select day_id, (select plan_id from meal_days where id = day_id) plan from meals where id = $1`, [meal])).rows[0];
+      const newDay = (await q(`select copy_meal_day($1, $2) id`, [day.day_id, day.plan])).rows[0].id;
+      const cnt = (await q(`select count(*)::int n from meal_items mi join meals m on m.id = mi.meal_id where m.day_id = $1`, [newDay])).rows[0].n;
+      const orig = (await q(`select count(*)::int n from meal_items mi join meals m on m.id = mi.meal_id where m.day_id = $1`, [day.day_id])).rows[0].n;
+      expect(cnt).toBe(orig);
+    });
+  });
+});
