@@ -473,6 +473,19 @@ describe('DOMA FIT a predávané materiály', () => {
     await as(ids.janaUser, async (q) => { await expect(q('select add_doma_fit_template()')).rejects.toThrow(/Iba pre trénera/); });
   });
 
+  it('tréner pridá šablónu STRONG BODY s váhami Level 1/2/3', async () => {
+    const t = (await db.query(`insert into auth.users (email, raw_app_meta_data) values ('sbody@x.sk', '{"role":"trainer"}') returning id`)).rows[0].id;
+    const plan = await asCommit(t, async (q) => (await q('select add_strong_body_template() id')).rows[0].id);
+    const w = await db.query(`select count(*)::int n, count(distinct week)::int weeks from plan_workouts where plan_id = $1`, [plan]);
+    expect(w.rows[0]).toEqual({ n: 30, weeks: 10 });
+    const ex = await db.query(`select e.name, we.sets, we.reps, we.load_kg::float kg, we.load_note, we.rest_sec, we.tempo from workout_exercises we join exercises e on e.id = we.exercise_id
+      join plan_workouts pw on pw.id = we.workout_id where pw.plan_id = $1 and pw.week = 1 and pw.weekday = 0 order by we.position`, [plan]);
+    expect(ex.rows[0]).toEqual({ name: 'Goblet squat', sets: 3, reps: '10', kg: 5, load_note: 'Level 1 / 2 / 3: 5 / 6 / 7 kg', rest_sec: 75, tempo: '3-1' });
+    expect(ex.rows[5]).toMatchObject({ name: 'Plank', reps: '30 s', kg: null, rest_sec: 60 });
+    await as(t, async (q) => { await expect(q('select add_strong_body_template()')).rejects.toThrow(/už existuje/); });
+    await as(ids.janaUser, async (q) => { await expect(q('select add_strong_body_template()')).rejects.toThrow(/Iba pre trénera/); });
+  });
+
   it('PDF vidí iba klient, ktorému ho tréner sprístupnil', async () => {
     const path = `${ids.trainer}/docs/doma-fit.pdf`;
     const doc = await asCommit(ids.trainer, async (q) => {

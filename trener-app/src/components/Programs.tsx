@@ -13,6 +13,14 @@ import { fetchMyPaymentAccount, PaymentQR, type PayAccount } from './PaymentQR';
 import { Badge, Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, Select, Textarea, useAction } from './ui';
 
 export interface Doc { id: string; title: string; description: string | null; path: string; price_eur: number | null; template_plan_id: string | null; created_at: string }
+interface ReadyProgram { prefix: string; title: string; mark: string; rpc: string; desc: string }
+const READY_PROGRAMS: ReadyProgram[] = [
+  { prefix: 'DOMA FIT', title: 'DOMA FIT', mark: 'DF', rpc: 'add_doma_fit_template',
+    desc: '10 týždňov · 3 tréningy týždenne (A spodná časť + core, B horná časť + core, C full body) · minibandy a odporová guma. Všetkých 30 tréningov s cvikmi, sériami, časmi, pauzami, tempom a dýchaním.' },
+  { prefix: 'STRONG BODY', title: 'STRONG BODY', mark: 'SB', rpc: 'add_strong_body_template',
+    desc: '10 týždňov · 3 fázy · 3× týždenne full body (A, B, C) len s dvoma jednoručkami, 40–45 min. Všetkých 30 tréningov so sériami, opakovaniami, váhami Level 1 / 2 / 3, pauzami, tempom a dýchaním.' },
+];
+
 interface Access { id: string; document_id: string; client_id: string; granted_at: string; payment_id?: string | null; plan_id?: string | null }
 
 export function ProgramsTab() {
@@ -35,11 +43,10 @@ export function ProgramsTab() {
   const [grant, setGrant] = useState<Doc | null>(null);
   const { busy, run } = useAction();
   if (!data) return <Empty>Načítavam…</Empty>;
-  const doma = data.templates.find((t) => t.name.startsWith('DOMA FIT'));
   const name = (id: string) => data.clients.find((c) => c.id === id)?.full_name ?? '?';
 
-  async function addDoma() {
-    const id = await run(async () => must(await supabase.rpc('add_doma_fit_template')) as string, 'Program DOMA FIT pridaný do knižnice');
+  async function addProgram(p: ReadyProgram) {
+    const id = await run(async () => must(await supabase.rpc(p.rpc)) as string, `Program ${p.title} pridaný do knižnice`);
     if (id) await reload();
   }
   async function openDoc(d: Doc) {
@@ -57,19 +64,24 @@ export function ProgramsTab() {
 
   return (
     <div className="stack">
-      <Card title={<span className="row"><span className="brand-mark" style={{ width: 28, height: 28, fontSize: '.8rem' }}>DF</span> DOMA FIT – domáci program</span>}>
-        <div className="stack">
-          <p className="small muted">10 týždňov · 3 tréningy týždenne (A spodná časť + core, B horná časť + core, C full body) · minibandy a odporová guma. Všetkých 30 tréningov s cvikmi, sériami, časmi, pauzami, tempom a dýchaním.</p>
-          {doma ? (
-            <div className="row">
-              <Badge tone="green">V knižnici</Badge>
-              <Button size="sm" icon="eye" onClick={() => nav(`/t/plan/${doma.id}`)}>Otvoriť a upraviť</Button>
-              <span className="small muted">Klientovi ho priradíš v jeho profile → Tréningy → Nový plán → „Zo šablóny: DOMA FIT“, alebo pri sprístupnení PDF nižšie.</span>
+      {READY_PROGRAMS.map((p) => {
+        const tpl = data.templates.find((t) => t.name.startsWith(p.prefix));
+        return (
+          <Card key={p.prefix} title={<span className="row"><span className="brand-mark" style={{ width: 28, height: 28, fontSize: '.8rem' }}>{p.mark}</span> {p.title}</span>}>
+            <div className="stack">
+              <p className="small muted">{p.desc}</p>
+              {tpl ? (
+                <div className="row">
+                  <Badge tone="green">V knižnici</Badge>
+                  <Button size="sm" icon="eye" onClick={() => nav(`/t/plan/${tpl.id}`)}>Otvoriť a upraviť</Button>
+                  <span className="small muted">Klientovi ho priradíš v jeho profile → Tréningy → Nový plán → „Zo šablóny“, alebo pri sprístupnení PDF nižšie.</span>
+                </div>
+              ) : <Button variant="primary" icon="plus" onClick={() => addProgram(p)} busy={busy}>Pridať {p.title} do knižnice</Button>}
             </div>
-          ) : <Button variant="primary" icon="plus" onClick={addDoma} busy={busy}>Pridať DOMA FIT do knižnice</Button>}
-          <p className="small muted">Videá cvikov: v pláne pri cviku → „Technika, video…“ vlož odkaz na YouTube (z QR kódov v PDF).</p>
-        </div>
-      </Card>
+          </Card>
+        );
+      })}
+      <p className="small muted">Videá cvikov: v Knižnici → Cviky pri cviku vlož odkaz na YouTube – klientovi sa prehrá priamo v aplikácii pod „Ukážka“.</p>
 
       <Card title="Materiály na predaj (PDF)" actions={<Button size="sm" variant="primary" icon="plus" onClick={() => setUpload(true)}>Nahrať PDF</Button>}>
         {data.docs.length === 0 ? <Empty>Nahraj PDF (napr. DOMA FIT) a sprístupni ho klientom, ktorí si ho kúpili.</Empty> : (
@@ -115,14 +127,15 @@ export function ProgramsTab() {
 }
 
 function UploadDocModal({ open, onClose, trainerId, templates, onSaved }: { open: boolean; onClose: () => void; trainerId: string; templates: TrainingPlan[]; onSaved: () => void }) {
-  const [title, setTitle] = useState('DOMA FIT – domáci tréningový program');
-  const [desc, setDesc] = useState('10-týždňový domáci program s minibandom. Efektívny, jednoduchý, funkčný.');
+  const [title, setTitle] = useState('');
+  const [desc, setDesc] = useState('');
   const [price, setPrice] = useState('39,99');
   const [tpl, setTpl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const { busy, run } = useAction();
   async function save() {
     if (!file) { alert('Vyber PDF súbor.'); return; }
+    if (!title.trim()) { alert('Napíš názov.'); return; }
     const ok = await run(async () => {
       const path = await uploadMedia(`${trainerId}/docs/${safeFileName(file.name)}`, file);
       must(await supabase.from('documents').insert({ trainer_id: trainerId, title, description: desc || null, path, price_eur: parseNum(price), template_plan_id: tpl || null }).select('id'));
@@ -134,13 +147,13 @@ function UploadDocModal({ open, onClose, trainerId, templates, onSaved }: { open
     <Modal open={open} onClose={onClose} title="Nahrať PDF na predaj"
       footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>Nahrať</Button></>}>
       <div className="stack">
-        <Field label="PDF súbor" hint="Uloží sa súkromne – otvoriť ho môže iba klient, ktorému ho sprístupníš."><input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
-        <Field label="Názov"><Input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="PDF súbor" hint="Uloží sa súkromne – otvoriť ho môže iba klient, ktorému ho sprístupníš."><input type="file" accept="application/pdf" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f && !title) setTitle(f.name.replace(/\.pdf$/i, '').replace(/[_.]+/g, ' ').trim()); }} /></Field>
+        <Field label="Názov"><Input value={title} placeholder="napr. STRONG BODY – domáci program" onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Popis"><Textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
         <div className="form-grid">
           <Field label="Cena (€)"><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
           <Field label="Prepojený tréningový plán" hint="Pri sprístupnení sa môže klientovi rovno priradiť.">
-            <Select value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">— žiadny —</option>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
+            <Select value={tpl} onChange={(e) => { setTpl(e.target.value); const t = templates.find((x) => x.id === e.target.value); if (t && !title) setTitle(t.name); if (t && !desc) setDesc(t.description ?? ''); }}><option value="">— žiadny —</option>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
           </Field>
         </div>
       </div>

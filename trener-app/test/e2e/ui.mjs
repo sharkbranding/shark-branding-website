@@ -103,6 +103,7 @@ async function scenario(name, user, viewport, fn, colorScheme = 'light', patch =
   const mock = createMock(fx, {
     shift_workouts: () => 2,
     add_doma_fit_template: () => 'tpl-df',
+    add_strong_body_template: () => 'tpl-sb',
     copy_training_plan: () => 'plan-new',
     add_default_habits: () => 3,
     set_photo_consent: () => null,
@@ -404,6 +405,10 @@ await scenario('programy: DOMA FIT a predaj PDF', TRAINER, { width: 390, height:
   await page.getByRole('button', { name: 'Pridať DOMA FIT do knižnice' }).click();
   await page.waitForTimeout(300);
   assert.ok(mock.writes.find((w) => w.method === 'RPC' && w.table === 'add_doma_fit_template'));
+  await page.getByText('Level 1 / 2 / 3').waitFor();
+  await page.getByRole('button', { name: 'Pridať STRONG BODY do knižnice' }).click();
+  await page.waitForTimeout(300);
+  assert.ok(mock.writes.find((w) => w.method === 'RPC' && w.table === 'add_strong_body_template'));
   await page.getByRole('button', { name: 'Sprístupniť klientovi' }).click();
   await page.getByRole('dialog').locator('select').first().selectOption('cl1');
   await page.getByRole('dialog').getByText('Už zaplatil – odomknúť hneď').click();
