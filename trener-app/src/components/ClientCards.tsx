@@ -72,9 +72,9 @@ export function AttendanceCard({ client, compactHistory = 6 }: { client: Client;
         <div className="row small muted"><span style={{ color: 'var(--green)', fontWeight: 700 }}>● {doneCount} prišiel/a</span><span style={{ color: 'var(--red)', fontWeight: 700 }}>● {missedCount} neprišiel/a</span></div>
 
         {upcoming.length > 0 && <div className="stack-sm"><div className="small muted" style={{ fontWeight: 700 }}>NAPLÁNOVANÉ</div>
-          {upcoming.map((a) => <ApptRow key={a.id} a={a} client={client} showDate onOpen={() => setEdit(a)} onChanged={reload} />)}</div>}
+          {upcoming.map((a) => <ApptRow key={a.id} a={a} client={client} dateTitle onOpen={() => setEdit(a)} onChanged={reload} />)}</div>}
         {history.length > 0 && <div className="stack-sm"><div className="small muted" style={{ fontWeight: 700 }}>HISTÓRIA</div>
-          {history.map((a) => <ApptRow key={a.id} a={a} client={client} showDate onOpen={() => setEdit(a)} onChanged={reload} />)}</div>}
+          {history.map((a) => <ApptRow key={a.id} a={a} client={client} dateTitle onOpen={() => setEdit(a)} onChanged={reload} />)}</div>}
       </div>
       <AppointmentModal open={edit !== null} appointment={edit === 'new' ? null : edit} defaultClientId={client.id} onClose={() => setEdit(null)} onSaved={reload} clients={[client]} />
     </Card>

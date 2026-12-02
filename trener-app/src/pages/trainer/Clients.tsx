@@ -44,12 +44,12 @@ export default function Clients() {
             <button key={k} className={`chip ${coop === k ? 'active' : ''}`} onClick={() => setCoop(coop === k ? 'all' : k)}>{COOP_LABEL[k]}</button>
           ))}
         </div>
-        <div className="row">
-          <Select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | 'all')} style={{ maxWidth: 200 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, maxWidth: 520 }}>
+          <Select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus | 'all')}>
             <option value="all">Všetky stavy</option>
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
-          <Select value={att} onChange={(e) => setAtt(e.target.value as AttentionKind | 'any' | 'all')} style={{ maxWidth: 240 }}>
+          <Select value={att} onChange={(e) => setAtt(e.target.value as AttentionKind | 'any' | 'all')}>
             <option value="all">Pozornosť: všetci</option>
             <option value="any">Vyžaduje pozornosť</option>
             {Object.entries(ATTENTION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

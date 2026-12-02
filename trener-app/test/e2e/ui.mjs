@@ -121,7 +121,7 @@ async function scenario(name, user, viewport, fn, colorScheme = 'light') {
 await scenario('prehľad trénera a rýchle akcie', TRAINER, { width: 1280, height: 900 }, async (page) => {
   await page.goto(`${BASE}/t`);
   await page.getByText('Pridať klienta').first().waitFor();
-  for (const t of ['Vytvoriť tréning', 'Vytvoriť jedálniček', 'Zapísať platbu', 'Dnešné termíny', 'Treba vybaviť']) await page.getByText(t).first().waitFor();
+  for (const t of ['Vytvoriť tréning', 'Vytvoriť jedálniček', 'Zapísať platbu', 'Dnešný rozpis', 'Treba vybaviť', 'Tržby v mesiaci']) await page.getByText(t).first().waitFor();
   await page.getByText('Dnešný tréning').first().waitFor(); // tréning klienta naplánovaný na dnes
 });
 
@@ -200,7 +200,7 @@ await scenario('prihlasovacia obrazovka', null, { width: 390, height: 844 }, asy
 
 await scenario('mobilná aplikácia trénera', TRAINER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/t`);
-  await page.getByText('na vybavenie').waitFor();
+  await page.getByText('Na vybavenie').waitFor();
   await page.locator('.bottom-nav').getByRole('button', { name: 'Viac' }).click();
   await page.getByText('Platby a balíky').waitFor();
   await page.getByText('Knižnica cvikov, potravín a šablón').click();

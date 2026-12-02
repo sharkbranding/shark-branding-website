@@ -95,7 +95,7 @@ export async function loadOverview(userId: string): Promise<Overview> {
     const left = planEndsWithin(p, t, rules.planEnd);
     if (left != null) attention.push({ kind: 'plan_ending', clientId: p.client_id, refId: p.id, text: `${p.name} končí ${left === 0 ? 'dnes' : `o ${left} d`}`, link: `/t/plan/${p.id}` });
   }
-  for (const c of active.filter((x) => x.mod_training)) {
+  for (const c of active.filter((x) => x.mod_training && x.cooperation !== 'personal')) {
     const has = planList.some((p) => p.client_id === c.id && p.start_date && addDays(p.start_date, p.weeks * 7 - 1) >= t);
     if (!has) attention.push({ kind: 'no_plan', clientId: c.id, text: 'Nemá aktívny tréningový plán', link: `/t/klienti/${c.id}/treningy` });
   }

@@ -5,7 +5,7 @@ import { supabase, must } from '../../lib/supabase';
 import { fetchFoods, fetchMealPlanFull } from '../../lib/api';
 import { useLoad } from '../../lib/hooks';
 import { checkinState } from '../../lib/checkins';
-import { fmtDate, fmtDateTime, isoOfTs, relDay, today } from '../../lib/dates';
+import { fmtDate, fmtDateTime, fmtTime, isoOfTs, relDay, today } from '../../lib/dates';
 import { APPT_KIND_LABEL, REMINDER_LABEL } from '../../lib/labels';
 import { fmtMacros, mealNutrition } from '../../lib/nutrition';
 import type { Appointment, Checkin, IntakeForm, Message, PlanWorkout, WorkoutExercise } from '../../lib/types';
@@ -79,7 +79,12 @@ export default function ClientHome() {
               <LinkButton to={`/k/trening/${w.id}`} variant="secondary" icon={log?.completed ? 'check' : 'dumbbell'}>{log?.completed ? 'Splnený – zobraziť' : log ? 'Pokračovať v zápise' : 'Začať tréning'}</LinkButton>
             </div>
           );
-        }) : <h2 style={{ color: '#fff', marginTop: 6 }}>{c.mod_training ? 'Dnes máš voľno 🙂' : 'Pekný deň!'}</h2>}
+        }) : data.appt && isoOfTs(data.appt.starts_at) === t ? (
+          <div style={{ marginTop: 6 }}>
+            <h2 style={{ color: '#fff' }}>Dnes o {fmtTime(data.appt.starts_at)} tréning s trénerom 💪</h2>
+            <p className="small muted">{APPT_KIND_LABEL[data.appt.kind]}{data.appt.location ? ` · ${data.appt.location}` : ''}</p>
+          </div>
+        ) : <h2 style={{ color: '#fff', marginTop: 6 }}>{c.mod_training ? 'Dnes máš voľno 🙂' : 'Pekný deň!'}</h2>}
       </div>
 
       {data.pkg && <PackageCard p={data.pkg} />}
@@ -98,7 +103,7 @@ export default function ClientHome() {
 
       {data.unread > 0 && <Link to="/k/spravy" className="info-box"><Icon name="chat" size={15} /> Máš {data.unread} neprečítané správy od trénera</Link>}
 
-      {data.appt && (
+      {data.appt && isoOfTs(data.appt.starts_at) !== t && (
         <Card title="Najbližší termín" actions={<Link to="/k/terminy" className="small">Všetky</Link>}>
           <b>{fmtDateTime(data.appt.starts_at)}</b> · {APPT_KIND_LABEL[data.appt.kind]}{data.appt.location && <div className="small muted">{data.appt.location}</div>}
         </Card>

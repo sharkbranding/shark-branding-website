@@ -17,7 +17,7 @@ export function apptTone(a: Pick<Appointment, 'status'>) {
 }
 
 /** Riadok termínu s rýchlou dochádzkou (✓ prišiel / ✗ neprišiel). */
-export function ApptRow({ a, client, onOpen, onChanged, showDate }: { a: Appointment; client?: Client; onOpen: () => void; onChanged: () => void; showDate?: boolean }) {
+export function ApptRow({ a, client, onOpen, onChanged, showDate, dateTitle }: { a: Appointment; client?: Client; onOpen: () => void; onChanged: () => void; showDate?: boolean; dateTitle?: boolean }) {
   const { run } = useAction();
   const tone = apptTone(a);
   const past = new Date(a.starts_at).getTime() < Date.now() + 30 * 60000;
@@ -28,10 +28,10 @@ export function ApptRow({ a, client, onOpen, onChanged, showDate }: { a: Appoint
   return (
     <div className={`slot-appt ${tone}`}>
       <button className="slot-main" onClick={onOpen}>
-        <Avatar name={client?.full_name ?? '?'} size={38} />
+        {!dateTitle && <Avatar name={client?.full_name ?? '?'} size={36} />}
         <span className="grow" style={{ minWidth: 0, textAlign: 'left' }}>
-          <span className="title">{client?.full_name ?? '…'}</span>
-          <span className="meta">{showDate ? `${fmtDate(isoOfTs(a.starts_at))} · ` : ''}{fmtTime(a.starts_at)} · {a.duration_min} min{a.kind !== 'personal' ? ` · ${APPT_KIND_LABEL[a.kind]}` : ''}{tone === 'cancelled' ? ' · zrušený' : ''}</span>
+          <span className="title">{dateTitle ? `${fmtDate(isoOfTs(a.starts_at))} · ${fmtTime(a.starts_at)}` : client?.full_name ?? '…'}</span>
+          <span className="meta">{showDate && !dateTitle ? `${fmtDate(isoOfTs(a.starts_at))} · ` : ''}{dateTitle ? '' : `${fmtTime(a.starts_at)} · `}{a.duration_min} min{a.kind !== 'personal' ? ` · ${APPT_KIND_LABEL[a.kind]}` : ''}{tone === 'cancelled' ? ' · zrušený' : ''}</span>
         </span>
       </button>
       {tone === 'planned' && past && <>
