@@ -115,8 +115,8 @@ describe('klient vidí iba svoje údaje', () => {
         expect(clients.rows.map((r) => r.id)).toEqual([client]);
         const notes = await q('select * from client_notes');
         expect(notes.rowCount, 'interné poznámky sú iba pre trénera').toBe(0);
-        const pays = await q('select * from payments');
-        expect(pays.rowCount).toBe(0);
+        const pays = await q('select client_id from payments');
+        for (const row of pays.rows) expect(row.client_id, 'klient vidí iba svoje platby').toBe(client);
       });
     });
   }
@@ -491,6 +491,39 @@ describe('DOMA FIT a predávané materiály', () => {
     });
     await as(ids.trainer2, async (q) => {
       await expectDenied(q(`insert into document_access (trainer_id, document_id, client_id) values ($1, $2, $3)`, [ids.trainer2, doc, ids.eva]));
+    });
+  });
+});
+
+describe('platba cez QR odomkne program', () => {
+  it('program je zamknutý, kým tréner neoznačí platbu ako uhradenú', async () => {
+    const path = `${ids.trainer}/docs/qr-test.pdf`;
+    await db.query(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [path]);
+    const r = await asCommit(ids.trainer, async (q) => {
+      await q(`update trainer_settings set iban = 'SK3112000000198742637541', account_name = 'Mario Tréner' where trainer_id = $1`, [ids.trainer]);
+      const doc = (await q(`insert into documents (trainer_id, title, path, price_eur) values ($1, 'Program QR', $2, 39.99) returning id`, [ids.trainer, path])).rows[0].id;
+      const tpl = (await q(`select id from training_plans where is_template and trainer_id = $1 limit 1`, [ids.trainer])).rows[0].id;
+      const plan = (await q(`select copy_training_plan($1, $2, current_date) id`, [tpl, ids.peter])).rows[0].id;
+      const pay = (await q(`insert into payments (trainer_id, client_id, amount_eur, description, variable_symbol) values ($1, $2, 39.99, 'Program QR', '2612020001') returning id`, [ids.trainer, ids.peter])).rows[0].id;
+      await q(`insert into document_access (trainer_id, document_id, client_id, payment_id, plan_id) values ($1, $2, $3, $4, $5)`, [ids.trainer, doc, ids.peter, pay, plan]);
+      return { plan, pay };
+    });
+    await as(ids.peterUser, async (q) => {
+      expect((await q(`select * from my_payment_account()`)).rows[0]).toEqual({ iban: 'SK3112000000198742637541', account_name: 'Mario Tréner' });
+      expect((await q(`select variable_symbol, status from payments where id = $1`, [r.pay])).rows[0]).toEqual({ variable_symbol: '2612020001', status: 'unpaid' });
+      expect((await q(`select title from documents`)).rows.map((x) => x.title)).toContain('Program QR');
+      expect((await q(`select * from storage.objects where name = $1`, [path])).rowCount).toBe(0);
+      expect((await q(`select * from training_plans where id = $1`, [r.plan])).rowCount).toBe(0);
+      expect((await q(`update payments set status = 'paid' where id = $1`, [r.pay])).rowCount).toBe(0);
+    });
+    await asCommit(ids.trainer, (q) => q(`update payments set status = 'paid', paid_on = current_date where id = $1`, [r.pay]));
+    await as(ids.peterUser, async (q) => {
+      expect((await q(`select * from storage.objects where name = $1`, [path])).rowCount).toBe(1);
+      expect((await q(`select status from training_plans where id = $1`, [r.plan])).rows[0].status).toBe('published');
+    });
+    await asCommit(ids.trainer, (q) => q(`update payments set status = 'unpaid', paid_on = null where id = $1`, [r.pay]));
+    await as(ids.peterUser, async (q) => {
+      expect((await q(`select * from training_plans where id = $1`, [r.plan])).rowCount).toBe(0);
     });
   });
 });

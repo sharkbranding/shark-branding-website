@@ -3,6 +3,8 @@ import { useAuth } from '../../lib/auth';
 import { supabase, must } from '../../lib/supabase';
 import { parseNum } from '../../lib/format';
 import type { TrainerSettings } from '../../lib/types';
+import { formatIban, normalizeIban, validIban } from '../../lib/payqr';
+import { PaymentQR } from '../../components/PaymentQR';
 import { Button, Card, Checkbox, Field, Input, PageHeader, Spinner, useAction } from '../../components/ui';
 
 export default function Settings() {
@@ -12,7 +14,7 @@ export default function Settings() {
   const { busy, run } = useAction();
   useEffect(() => {
     supabase.from('trainer_settings').select('*').eq('trainer_id', session!.user.id).maybeSingle().then(({ data }) => setS((data as TrainerSettings) ?? {
-      trainer_id: session!.user.id, business_name: null, rule_missed_workouts: 2, rule_checkin_overdue_days: 1, rule_plan_end_days: 7, rule_package_low: 2, rule_payment_overdue: true,
+      trainer_id: session!.user.id, business_name: null, rule_missed_workouts: 2, rule_checkin_overdue_days: 1, rule_plan_end_days: 7, rule_package_low: 2, rule_payment_overdue: true, iban: null, account_name: null,
     }));
   }, [session]);
   if (!s) return <Spinner />;
@@ -24,9 +26,11 @@ export default function Settings() {
       </Field>
     </div>
   );
+  const ibanBad = !!s.iban && !validIban(s.iban);
   async function save() {
+    if (ibanBad) { alert('IBAN nie je správny – skontroluj ho (napr. SK31 1200 0000 1987 4263 7541).'); return; }
     await run(async () => {
-      must(await supabase.from('trainer_settings').upsert({ ...s!, updated_at: new Date().toISOString() }).select('trainer_id'));
+      must(await supabase.from('trainer_settings').upsert({ ...s!, iban: s!.iban ? normalizeIban(s!.iban) : null, account_name: s!.account_name || null, updated_at: new Date().toISOString() }).select('trainer_id'));
       if (name !== profile?.full_name) { must(await supabase.from('profiles').update({ full_name: name }).eq('id', session!.user.id).select('id')); await refresh(); }
     }, 'Nastavenia uložené');
   }
@@ -39,6 +43,18 @@ export default function Settings() {
             <Field label="Meno"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Názov podnikania"><Input value={s.business_name ?? ''} onChange={(e) => setS({ ...s, business_name: e.target.value })} /></Field>
             <Field label="E-mail"><Input value={profile?.email ?? ''} disabled /></Field>
+          </div>
+        </Card>
+        <Card title="Platby cez QR kód">
+          <div className="stack">
+            <p className="small muted">Klient uvidí v aplikácii QR kód (PAY by square), naskenuje ho v bankovej aplikácii a suma, IBAN aj variabilný symbol sa vyplnia samé. Keď platbu označíš ako uhradenú, program sa mu odomkne.</p>
+            <Field label="IBAN (číslo účtu)" hint={ibanBad ? <span style={{ color: 'var(--red)' }}>IBAN nie je správny</span> : 'Napr. SK31 1200 0000 1987 4263 7541'}>
+              <Input value={s.iban ?? ''} placeholder="SK.." autoCapitalize="characters" onChange={(e) => setS({ ...s, iban: e.target.value })}
+                onBlur={() => s.iban && validIban(s.iban) && setS({ ...s, iban: formatIban(s.iban) })} />
+            </Field>
+            <Field label="Meno príjemcu" hint="Zobrazí sa klientovi v banke"><Input value={s.account_name ?? ''} placeholder={name || 'Mario'} onChange={(e) => setS({ ...s, account_name: e.target.value })} /></Field>
+            {s.iban && validIban(s.iban) && <div><div className="small muted" style={{ marginBottom: 8 }}>Ukážka (10 €):</div>
+              <PaymentQR iban={s.iban} name={s.account_name || name || 'Tréner'} amount={10} vs="1234567890" note="Skúška" size={150} /></div>}
           </div>
         </Card>
         <Card title="Ukážkové dáta">

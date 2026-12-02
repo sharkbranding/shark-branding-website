@@ -10,6 +10,7 @@ export interface TrainerSettings {
   trainer_id: string; business_name: string | null;
   rule_missed_workouts: number | null; rule_checkin_overdue_days: number | null;
   rule_plan_end_days: number | null; rule_package_low: number | null; rule_payment_overdue: boolean;
+  iban?: string | null; account_name?: string | null;
 }
 
 export interface CheckinQuestion { id: string; text: string }
@@ -133,6 +134,7 @@ export interface PackageUsage {
 export interface Payment {
   id: string; client_id: string; package_id: string | null; amount_eur: number; description: string | null;
   period_month: string | null; due_date: string; status: 'unpaid' | 'paid' | 'cancelled'; paid_on: string | null; created_at: string;
+  variable_symbol?: string | null;
 }
 
 export interface BodyMeasurement {

@@ -7,23 +7,29 @@ import { fetchClients } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { fmtDate, mondayOf, addDays, today } from '../lib/dates';
 import { eur, parseNum } from '../lib/format';
-import type { Client, TrainingPlan } from '../lib/types';
+import type { Client, Payment, TrainingPlan } from '../lib/types';
+import { newVariableSymbol, validIban } from '../lib/payqr';
+import { fetchMyPaymentAccount, PaymentQR, type PayAccount } from './PaymentQR';
 import { Badge, Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, Select, Textarea, useAction } from './ui';
 
 export interface Doc { id: string; title: string; description: string | null; path: string; price_eur: number | null; template_plan_id: string | null; created_at: string }
-interface Access { id: string; document_id: string; client_id: string; granted_at: string }
+interface Access { id: string; document_id: string; client_id: string; granted_at: string; payment_id?: string | null; plan_id?: string | null }
 
 export function ProgramsTab() {
   const { session } = useAuth();
   const nav = useNavigate();
   const { data, reload } = useLoad(async () => {
-    const [docs, access, templates, clients] = await Promise.all([
+    const [docs, access, templates, clients, settings] = await Promise.all([
       supabase.from('documents').select('*').order('created_at', { ascending: false }).then(must),
       supabase.from('document_access').select('*').then(must),
       supabase.from('training_plans').select('*').eq('is_template', true).order('name').then(must),
       fetchClients(),
+      supabase.from('trainer_settings').select('iban').maybeSingle().then(must),
     ]);
-    return { docs: docs as Doc[], access: access as Access[], templates: templates as TrainingPlan[], clients };
+    const acc = access as Access[];
+    const payIds = acc.map((a) => a.payment_id).filter(Boolean) as string[];
+    const pays = payIds.length ? must(await supabase.from('payments').select('*').in('id', payIds)) as Payment[] : [];
+    return { docs: docs as Doc[], access: acc, templates: templates as TrainingPlan[], clients, pays, iban: (settings as { iban: string | null } | null)?.iban ?? null };
   }, []);
   const [upload, setUpload] = useState(false);
   const [grant, setGrant] = useState<Doc | null>(null);
@@ -39,6 +45,10 @@ export function ProgramsTab() {
   async function openDoc(d: Doc) {
     const url = await signedUrl(d.path, 600);
     if (url) window.open(url, '_blank');
+  }
+  async function markPaid(p: Payment) {
+    if (!confirm(`Potvrdiť, že prišla platba ${eur(p.amount_eur)}? Klientovi sa program hneď odomkne.`)) return;
+    await run(async () => { must(await supabase.from('payments').update({ status: 'paid', paid_on: today() }).eq('id', p.id).select('id')); await reload(); }, 'Zaplatené – program je odomknutý');
   }
   async function revoke(a: Access) {
     if (!confirm(`Odobrať prístup klientovi ${name(a.client_id)}?`)) return;
@@ -68,8 +78,8 @@ export function ProgramsTab() {
               const acc = data.access.filter((a) => a.document_id === d.id);
               return (
                 <div key={d.id} className="ex-row">
-                  <div className="row-between">
-                    <div className="grow"><b>{d.title}</b>{d.price_eur != null && <span className="muted"> · {eur(d.price_eur)}</span>}
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <div className="grow" style={{ minWidth: 200 }}><b>{d.title}</b>{d.price_eur != null && <span className="muted"> · {eur(d.price_eur)}</span>}
                       {d.description && <div className="small muted">{d.description}</div>}</div>
                     <div className="row">
                       <Button size="sm" icon="eye" onClick={() => openDoc(d)}>Otvoriť</Button>
@@ -80,8 +90,15 @@ export function ProgramsTab() {
                     {acc.length === 0 ? <span className="muted">Zatiaľ ho nemá nikto.</span> : (
                       <div className="row" style={{ gap: 6 }}>
                         <span className="muted">Majú prístup ({acc.length}):</span>
-                        {acc.map((a) => <span key={a.id} className="chip" style={{ padding: '3px 10px' }}><Link to={`/t/klienti/${a.client_id}`}>{name(a.client_id)}</Link>
-                          <button className="icon-btn" style={{ width: 20, height: 20 }} aria-label="Odobrať" onClick={() => revoke(a)}><Icon name="x" size={12} /></button></span>)}
+                        {acc.map((a) => {
+                          const p = data.pays.find((x) => x.id === a.payment_id);
+                          const waiting = p && p.status !== 'paid';
+                          return <span key={a.id} className="chip" style={{ padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <Link to={`/t/klienti/${a.client_id}`}>{name(a.client_id)}</Link>
+                            {waiting ? <><Badge tone="amber">🔒 čaká na platbu</Badge><button className="btn btn-primary btn-sm" style={{ padding: '2px 10px' }} onClick={() => markPaid(p!)}>Zaplatené ✓</button></>
+                              : p ? <Badge tone="green">zaplatené</Badge> : null}
+                            <button className="icon-btn" style={{ width: 20, height: 20 }} aria-label="Odobrať" onClick={() => revoke(a)}><Icon name="x" size={12} /></button></span>;
+                        })}
                       </div>
                     )}
                   </div>
@@ -92,7 +109,7 @@ export function ProgramsTab() {
         )}
       </Card>
       <UploadDocModal open={upload} onClose={() => setUpload(false)} trainerId={session!.user.id} templates={data.templates} onSaved={reload} />
-      <GrantModal doc={grant} clients={data.clients} access={data.access} onClose={() => setGrant(null)} onSaved={reload} />
+      <GrantModal doc={grant} clients={data.clients} access={data.access} iban={data.iban} onClose={() => setGrant(null)} onSaved={reload} />
     </div>
   );
 }
@@ -131,37 +148,52 @@ function UploadDocModal({ open, onClose, trainerId, templates, onSaved }: { open
   );
 }
 
-function GrantModal({ doc, clients, access, onClose, onSaved }: { doc: Doc | null; clients: Client[]; access: Access[]; onClose: () => void; onSaved: () => void }) {
+type GrantMode = 'qr' | 'paid' | 'free';
+function GrantModal({ doc, clients, access, iban, onClose, onSaved }: { doc: Doc | null; clients: Client[]; access: Access[]; iban: string | null; onClose: () => void; onSaved: () => void }) {
   const { session } = useAuth();
   const nav = useNavigate();
   const [clientId, setClientId] = useState('');
-  const [pay, setPay] = useState(true);
-  const [paid, setPaid] = useState(true);
+  const [mode, setMode] = useState<GrantMode>('qr');
   const [assign, setAssign] = useState(true);
   const [start, setStart] = useState(addDays(mondayOf(today()), 7));
   const { busy, run } = useAction();
   if (!doc) return null;
   const has = new Set(access.filter((a) => a.document_id === doc.id).map((a) => a.client_id));
+  const priced = doc.price_eur != null && doc.price_eur > 0;
+  const m: GrantMode = priced ? mode : 'free';
+  const noIban = m === 'qr' && !(iban && validIban(iban));
   async function save() {
     if (!clientId) { alert('Vyber klienta.'); return; }
+    if (noIban) { alert('Najprv si v Nastaveniach vyplň IBAN – z neho sa vytvorí QR kód.'); return; }
     const planId = await run(async () => {
       const t = session!.user.id;
-      must(await supabase.from('document_access').insert({ trainer_id: t, document_id: doc!.id, client_id: clientId }).select('id'));
-      if (pay && doc!.price_eur != null) {
-        must(await supabase.from('payments').insert({ trainer_id: t, client_id: clientId, amount_eur: doc!.price_eur, description: doc!.title, due_date: today(), status: paid ? 'paid' : 'unpaid', paid_on: paid ? today() : null }).select('id'));
+      let paymentId: string | null = null;
+      if (m !== 'free') {
+        const vs = newVariableSymbol();
+        const p = must(await supabase.from('payments').insert({ trainer_id: t, client_id: clientId, amount_eur: doc!.price_eur, description: doc!.title, due_date: today(),
+          status: m === 'paid' ? 'paid' : 'unpaid', paid_on: m === 'paid' ? today() : null, variable_symbol: vs }).select('id').single()) as { id: string };
+        paymentId = p.id;
       }
       let pid: string | null = null;
       if (assign && doc!.template_plan_id) {
         pid = must(await supabase.rpc('copy_training_plan', { p_src: doc!.template_plan_id, p_client: clientId, p_start: start, p_name: null })) as string;
-        must(await supabase.from('training_plans').update({ status: 'published', published_at: new Date().toISOString() }).eq('id', pid).select('id'));
+        // pri QR platbe zostane plán skrytý (koncept), zverejní sa automaticky po označení platby ako uhradenej
+        if (m !== 'qr') must(await supabase.from('training_plans').update({ status: 'published', published_at: new Date().toISOString() }).eq('id', pid).select('id'));
       }
-      return pid ?? '';
-    }, 'Sprístupnené klientovi');
+      must(await supabase.from('document_access').insert({ trainer_id: t, document_id: doc!.id, client_id: clientId, payment_id: paymentId, plan_id: pid }).select('id'));
+      return m === 'qr' ? '' : pid ?? '';
+    }, m === 'qr' ? 'Hotovo – klient uvidí QR kód na zaplatenie' : 'Sprístupnené klientovi');
     if (planId !== undefined) { onSaved(); onClose(); if (planId) nav(`/t/plan/${planId}`); }
   }
+  const opt = (k: GrantMode, title: string, sub: string) => (
+    <label className={`list-item ${m === k ? 'selected' : ''}`} style={{ cursor: 'pointer', alignItems: 'flex-start', border: `1.5px solid ${m === k ? 'var(--primary)' : 'var(--border)'}`, borderRadius: 12 }}>
+      <input type="radio" name="grant-mode" checked={m === k} onChange={() => setMode(k)} style={{ marginTop: 4 }} />
+      <div className="grow"><div className="title">{title}</div><div className="meta">{sub}</div></div>
+    </label>
+  );
   return (
     <Modal open onClose={onClose} title={`Sprístupniť: ${doc.title}`}
-      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>Sprístupniť</Button></>}>
+      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>{m === 'qr' ? 'Poslať na zaplatenie' : 'Sprístupniť'}</Button></>}>
       <div className="stack">
         <Field label="Klient (kto si program kúpil)">
           <Select value={clientId} onChange={(e) => setClientId(e.target.value)}>
@@ -170,12 +202,14 @@ function GrantModal({ doc, clients, access, onClose, onSaved }: { doc: Doc | nul
           </Select>
         </Field>
         <p className="small muted">Nový kupujúci? Najprv ho pridaj v Klientoch a pošli mu pozývací odkaz.</p>
-        {doc.price_eur != null && <div className="stack-sm">
-          <Checkbox checked={pay} onChange={setPay} label={`Zapísať platbu ${eur(doc.price_eur)}`} />
-          {pay && <Checkbox checked={paid} onChange={setPaid} label="Už zaplatené" />}
+        {priced && <div className="stack-sm">
+          {opt('qr', `Klient zaplatí cez QR kód (${eur(doc.price_eur!)})`, 'Uvidí program zamknutý s QR kódom. Keď prídu peniaze, klikneš „Zaplatené ✓“ a program sa mu odomkne.')}
+          {opt('paid', 'Už zaplatil – odomknúť hneď', 'Platba sa zapíše ako uhradená.')}
+          {opt('free', 'Zadarmo', 'Bez platby.')}
+          {noIban && <div className="warn-box">Na QR kód treba IBAN. <Link to="/t/nastavenia" onClick={onClose}>Vyplniť v Nastaveniach →</Link></div>}
         </div>}
         {doc.template_plan_id && <div className="stack-sm">
-          <Checkbox checked={assign} onChange={setAssign} label="Priradiť aj tréningový plán v aplikácii" />
+          <Checkbox checked={assign} onChange={setAssign} label={m === 'qr' ? 'Pripraviť aj tréningový plán v aplikácii (zobrazí sa po zaplatení)' : 'Priradiť aj tréningový plán v aplikácii'} />
           {assign && <Field label="Začiatok programu"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
         </div>}
       </div>
@@ -183,11 +217,22 @@ function GrantModal({ doc, clients, access, onClose, onSaved }: { doc: Doc | nul
   );
 }
 
-/** Klient: zakúpené programy (PDF) */
+/** Klient: zakúpené programy (PDF). Nezaplatené sú zamknuté a ukazujú QR kód na platbu. */
 export function MyPrograms() {
-  const { data } = useLoad(async () => must(await supabase.from('documents').select('*').order('created_at', { ascending: false })) as Doc[], []);
+  const { data } = useLoad(async () => {
+    const [docs, access] = await Promise.all([
+      supabase.from('documents').select('*').order('created_at', { ascending: false }).then(must),
+      supabase.from('document_access').select('*').then(must),
+    ]);
+    const acc = access as Access[];
+    const payIds = acc.map((a) => a.payment_id).filter(Boolean) as string[];
+    const pays = payIds.length ? must(await supabase.from('payments').select('*').in('id', payIds)) as Payment[] : [];
+    const locked = pays.some((p) => p.status !== 'paid');
+    const account = locked ? await fetchMyPaymentAccount() : null;
+    return { docs: docs as Doc[], access: acc, pays, account };
+  }, []);
   const { run } = useAction();
-  if (!data?.length) return null;
+  if (!data?.docs.length) return null;
   async function open(d: Doc) {
     await run(async () => {
       const url = await signedUrl(d.path, 600);
@@ -195,14 +240,78 @@ export function MyPrograms() {
       window.open(url, '_blank');
     });
   }
+  const lockOf = (d: Doc) => {
+    const a = data.access.find((x) => x.document_id === d.id);
+    const p = a?.payment_id ? data.pays.find((x) => x.id === a.payment_id) : undefined;
+    return p && p.status !== 'paid' ? p : null;
+  };
   return (
     <Card title="Moje programy">
-      <div className="list">
-        {data.map((d) => (
-          <div key={d.id} className="list-item">
-            <span className="brand-mark" style={{ width: 40, height: 40, fontSize: '.85rem' }}>PDF</span>
-            <div className="grow"><div className="title">{d.title}</div>{d.description && <div className="meta">{d.description}</div>}<div className="meta">od {fmtDate(d.created_at.slice(0, 10))}</div></div>
-            <Button size="sm" variant="primary" onClick={() => open(d)}>Otvoriť</Button>
+      <div className="stack">
+        {data.docs.map((d) => {
+          const p = lockOf(d);
+          if (p) return <LockedProgram key={d.id} doc={d} payment={p} account={data.account} />;
+          return (
+            <div key={d.id} className="list-item">
+              <span className="brand-mark" style={{ width: 40, height: 40, fontSize: '.85rem' }}>PDF</span>
+              <div className="grow"><div className="title">{d.title}</div>{d.description && <div className="meta">{d.description}</div>}<div className="meta">od {fmtDate(d.created_at.slice(0, 10))}</div></div>
+              <Button size="sm" variant="primary" onClick={() => open(d)}>Otvoriť</Button>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+const PREVIEW_ROWS = ['Týždeň 1 · Tréning A – spodná časť + core', 'Týždeň 1 · Tréning B – horná časť + core', 'Týždeň 1 · Tréning C – full body', 'Týždeň 2 · Tréning A – spodná časť + core'];
+
+function LockedProgram({ doc, payment, account }: { doc: Doc; payment: Payment; account: PayAccount | null }) {
+  return (
+    <div className="locked-card">
+      <div className="row-between" style={{ alignItems: 'flex-start' }}>
+        <div className="grow">
+          <div className="title" style={{ fontWeight: 700 }}>{doc.title}</div>
+          {doc.description && <div className="small muted">{doc.description}</div>}
+        </div>
+        <Badge tone="amber">🔒 Čaká na platbu</Badge>
+      </div>
+      <div className="locked-preview" aria-hidden>
+        {(doc.template_plan_id ? PREVIEW_ROWS : ['Strana 1 – úvod a pravidlá', 'Strana 2 – rozcvička', 'Strana 3 – tréningy']).map((r, i) => (
+          <div key={i} className="lp-row"><span>🔒</span><span className="lp-b">{r}</span></div>
+        ))}
+      </div>
+      {account?.iban ? (
+        <div className="stack-sm">
+          <div className="small" style={{ fontWeight: 700 }}>Zaplať cez QR kód – program sa ti odomkne, hneď ako tréner potvrdí platbu.</div>
+          <PaymentQR iban={account.iban} name={account.account_name ?? 'Tréner'} amount={payment.amount_eur} vs={payment.variable_symbol} note={payment.description ?? doc.title} />
+        </div>
+      ) : <div className="small muted">Program sa ti odomkne po zaplatení {eur(payment.amount_eur)}. Údaje na platbu ti pošle tréner.</div>}
+    </div>
+  );
+}
+
+/** Klient: ostatné nezaplatené platby (balíky, paušály) s QR kódom */
+export function PaymentsDue() {
+  const { data } = useLoad(async () => {
+    const [pays, access] = await Promise.all([
+      supabase.from('payments').select('*').eq('status', 'unpaid').order('due_date').then(must),
+      supabase.from('document_access').select('payment_id').then(must),
+    ]);
+    const linked = new Set((access as { payment_id: string | null }[]).map((a) => a.payment_id));
+    const list = (pays as Payment[]).filter((p) => !linked.has(p.id));
+    const account = list.length ? await fetchMyPaymentAccount() : null;
+    return { list, account };
+  }, []);
+  if (!data?.list.length || !data.account?.iban) return null;
+  const acc = data.account;
+  return (
+    <Card title="Na úhradu">
+      <div className="stack">
+        {data.list.map((p) => (
+          <div key={p.id} className="stack-sm">
+            <div className="row-between"><b>{p.description ?? 'Platba'}</b><span className={`badge ${p.due_date < today() ? 'badge-red' : 'badge-amber'}`}>splatné {fmtDate(p.due_date)}</span></div>
+            <PaymentQR iban={acc.iban!} name={acc.account_name ?? 'Tréner'} amount={p.amount_eur} vs={p.variable_symbol} note={p.description} />
           </div>
         ))}
       </div>

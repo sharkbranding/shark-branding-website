@@ -6,6 +6,8 @@ import { eur, parseNum } from '../lib/format';
 import { APPT_KIND_LABEL, APPT_STATUS_LABEL, PAY_STATUS_LABEL } from '../lib/labels';
 import type { Appointment, AppointmentStatus, Client, PackageUsage, Payment } from '../lib/types';
 import { Button, Checkbox, ErrorBox, Field, Input, Modal, Select, Textarea, useAction } from './ui';
+import { PaymentQR } from './PaymentQR';
+import { newVariableSymbol } from '../lib/payqr';
 
 function useClientPackages(clientId: string | undefined) {
   const [list, setList] = useState<PackageUsage[]>([]);
@@ -241,7 +243,8 @@ export function AppointmentModal({ open, onClose, onSaved, appointment, clients,
 export function PaymentModal({ open, onClose, onSaved, payment, clients, defaultClientId }: {
   open: boolean; onClose: () => void; onSaved: () => void; payment?: Payment | null; clients: Client[]; defaultClientId?: string;
 }) {
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
+  const profileName = profile?.full_name;
   const [clientId, setClientId] = useState('');
   const [packageId, setPackageId] = useState('');
   const [amount, setAmount] = useState('');
@@ -250,6 +253,9 @@ export function PaymentModal({ open, onClose, onSaved, payment, clients, default
   const [due, setDue] = useState(today());
   const [status, setStatus] = useState<Payment['status']>('unpaid');
   const [paidOn, setPaidOn] = useState('');
+  const [vs, setVs] = useState('');
+  const [showQr, setShowQr] = useState(false);
+  const [acct, setAcct] = useState<{ iban: string | null; account_name: string | null; business_name: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useAction();
   const packages = useClientPackages(clientId || undefined);
@@ -265,6 +271,9 @@ export function PaymentModal({ open, onClose, onSaved, payment, clients, default
     setDue(payment?.due_date ?? today());
     setStatus(payment?.status ?? 'unpaid');
     setPaidOn(payment?.paid_on ?? '');
+    setVs(payment ? payment.variable_symbol ?? '' : newVariableSymbol());
+    setShowQr(false);
+    supabase.from('trainer_settings').select('iban, account_name, business_name').maybeSingle().then(({ data }) => setAcct(data as typeof acct));
   }, [open, payment, defaultClientId]);
 
   function pickPackage(id: string) {
@@ -284,7 +293,7 @@ export function PaymentModal({ open, onClose, onSaved, payment, clients, default
     const row = {
       trainer_id: session!.user.id, client_id: clientId, package_id: packageId || null, amount_eur: amt,
       description: description || null, period_month: period ? `${period}-01` : null, due_date: due, status,
-      paid_on: status === 'paid' ? (paidOn || today()) : null,
+      paid_on: status === 'paid' ? (paidOn || today()) : null, variable_symbol: vs.replace(/\D/g, '').slice(0, 10) || null,
     };
     const ok = await run(async () => {
       if (payment) must(await supabase.from('payments').update(row).eq('id', payment.id).select('id'));
@@ -326,6 +335,16 @@ export function PaymentModal({ open, onClose, onSaved, payment, clients, default
         </Field>
         {status === 'paid' && <Field label="Dátum úhrady"><Input type="date" value={paidOn || today()} onChange={(e) => setPaidOn(e.target.value)} /></Field>}
         <Field label="Popis" className="span-all"><Input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <Field label="Variabilný symbol"><Input inputMode="numeric" maxLength={10} value={vs} onChange={(e) => setVs(e.target.value.replace(/\D/g, ''))} /></Field>
+        {status === 'unpaid' && (
+          <div className="span-all stack-sm">
+            {acct?.iban ? <>
+              <Button size="sm" icon="eye" onClick={() => setShowQr(!showQr)}>{showQr ? 'Skryť QR kód' : 'Ukázať QR kód na zaplatenie'}</Button>
+              {showQr && (parseNum(amount) ?? 0) > 0 && <PaymentQR iban={acct.iban} name={acct.account_name || acct.business_name || profileName || 'Tréner'} amount={parseNum(amount)!} vs={vs} note={description} />}
+              <span className="small muted">Klient tento QR kód vidí aj vo svojej aplikácii (Domov → Na úhradu).</span>
+            </> : <span className="small muted">Tip: vyplň IBAN v Nastaveniach a klient dostane QR kód na zaplatenie.</span>}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -368,7 +387,7 @@ export function PackageModal({ open, onClose, onSaved, clientId, pkg }: {
       if (createPayment && row.price_eur != null) {
         must(await supabase.from('payments').insert({
           trainer_id: session!.user.id, client_id: clientId, package_id: created.id, amount_eur: row.price_eur,
-          description: row.name, due_date: from, period_month: kind === 'monthly' ? monthStart(from) : null,
+          description: row.name, due_date: from, period_month: kind === 'monthly' ? monthStart(from) : null, variable_symbol: newVariableSymbol(),
         }).select('id'));
       }
       return true;

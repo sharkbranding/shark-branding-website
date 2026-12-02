@@ -57,7 +57,7 @@ function fixtures() {
     profiles: [{ id: TRAINER.id, role: 'trainer', full_name: 'Mario', email: TRAINER.email }, { id: CLIENT_USER.id, role: 'client', full_name: 'Jana Horváthová', email: CLIENT_USER.email }],
     clients: [client, { ...client, id: 'cl2', user_id: null, full_name: 'Zuzana Malá', email: null, allergies: [], intolerances: [], cooperation: 'personal' }], exercises, training_plans: [plan], plan_workouts: workouts, workout_exercises: workouts.flatMap((w) => w.exercises),
     workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
-    foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
+    foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [{ trainer_id: TRAINER.id, business_name: null, rule_missed_workouts: 2, rule_checkin_overdue_days: 1, rule_plan_end_days: 7, rule_package_low: 2, rule_payment_overdue: true, iban: 'SK3112000000198742637541', account_name: 'Mario Tréner' }], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
     checkins: [], messages: [], package_usage: [{ id: 'pk1', client_id: 'cl1', kind: 'package', name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_from: addDays(TODAY, -30), valid_until: addDays(TODAY, 30), price_eur: 300, active: true }],
     calorie_burns: [],
     documents: [{ id: 'doc1', trainer_id: TRAINER.id, title: 'DOMA FIT – domáci tréningový program', description: '10-týždňový program', path: `${TRAINER.id}/docs/x.pdf`, price_eur: 39.99, template_plan_id: 'p1', created_at: TODAY }],
@@ -95,13 +95,16 @@ async function wideElements(page) {
 
 const browser = await chromium.launch();
 const results = [];
-async function scenario(name, user, viewport, fn, colorScheme = 'light') {
+async function scenario(name, user, viewport, fn, colorScheme = 'light', patch = null) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava', colorScheme, ...(viewport.width < 500 ? { isMobile: true, hasTouch: true } : {}) });
-  const mock = createMock(fixtures(), {
+  const fx = fixtures();
+  if (patch) patch(fx);
+  const mock = createMock(fx, {
     shift_workouts: () => 2,
     add_doma_fit_template: () => 'tpl-df',
     copy_training_plan: () => 'plan-new',
+    my_payment_account: () => [{ iban: 'SK3112000000198742637541', account_name: 'Mario Tréner' }],
     invite_info: () => [{ client_name: 'Zuzana Malá', client_email: 'zuzka@x.sk', trainer_name: 'Mario' }],
     my_package_status: () => [{ name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_until: addDays(TODAY, 30), last_date: new Date().toISOString(), last_status: 'completed', next_date: null }],
   });
@@ -401,6 +404,7 @@ await scenario('programy: DOMA FIT a predaj PDF', TRAINER, { width: 390, height:
   assert.ok(mock.writes.find((w) => w.method === 'RPC' && w.table === 'add_doma_fit_template'));
   await page.getByRole('button', { name: 'Sprístupniť klientovi' }).click();
   await page.getByRole('dialog').locator('select').first().selectOption('cl1');
+  await page.getByRole('dialog').getByText('Už zaplatil – odomknúť hneď').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Sprístupniť' }).click();
   await page.waitForTimeout(500);
   const acc = mock.writes.find((w) => w.method === 'POST' && w.table === 'document_access');
@@ -411,6 +415,60 @@ await scenario('programy: DOMA FIT a predaj PDF', TRAINER, { width: 390, height:
   const cp = mock.writes.find((w) => w.method === 'RPC' && w.table === 'copy_training_plan');
   assert.equal(cp.body.p_src, 'p1');
   assert.equal(cp.body.p_client, 'cl1');
+});
+
+await scenario('predaj cez QR: program čaká na platbu, tréner potvrdí', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/kniznica/programy`);
+  await page.getByRole('button', { name: 'Sprístupniť klientovi' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.locator('select').first().selectOption('cl1');
+  await dlg.getByText('Klient zaplatí cez QR kód').waitFor();
+  await dlg.getByRole('button', { name: 'Poslať na zaplatenie' }).click();
+  await page.waitForTimeout(500);
+  const pay = mock.writes.find((w) => w.method === 'POST' && w.table === 'payments');
+  assert.equal(pay.body.status, 'unpaid');
+  assert.match(pay.body.variable_symbol, /^\d{10}$/);
+  const acc = mock.writes.find((w) => w.method === 'POST' && w.table === 'document_access');
+  assert.equal(acc.body.plan_id, 'plan-new');
+  assert.ok(acc.body.payment_id, 'prístup je naviazaný na platbu');
+  assert.ok(!mock.writes.find((w) => w.method === 'PATCH' && w.table === 'training_plans'), 'plán sa pred zaplatením nezverejní');
+  page.on('dialog', (d) => d.accept());
+  await page.getByText('🔒 čaká na platbu').waitFor();
+  await page.getByRole('button', { name: 'Zaplatené ✓' }).click();
+  await page.waitForTimeout(400);
+  const upd = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'payments');
+  assert.equal(upd.body.status, 'paid');
+});
+
+await scenario('klient vidí zamknutý program s QR kódom', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('🔒 Čaká na platbu').waitFor();
+  await page.getByText('PAY by square').waitFor();
+  await page.getByText('2612020001').waitFor();
+  await page.getByText('SK31 1200 0000 1987 4263 7541').first().waitFor();
+  const img = page.locator('img[alt="QR kód na platbu"]').first();
+  await img.waitFor();
+  assert.match(await img.getAttribute('src'), /^data:image\/png;base64,/);
+  assert.equal(await page.getByRole('button', { name: 'Otvoriť' }).count(), 0, 'PDF sa pred zaplatením nedá otvoriť');
+  const w = await wideElements(page);
+  assert.ok(w.scrollW <= w.W, 'nič nepreteká: ' + w.out.join(', '));
+}, 'light', (fx) => {
+  fx.payments = [{ id: 'pay-df', trainer_id: TRAINER.id, client_id: 'cl1', package_id: null, amount_eur: 39.99, description: 'DOMA FIT', period_month: null, due_date: TODAY, status: 'unpaid', paid_on: null, created_at: TODAY, variable_symbol: '2612020001' }];
+  fx.document_access = [{ id: 'da1', trainer_id: TRAINER.id, document_id: 'doc1', client_id: 'cl1', granted_at: TODAY, payment_id: 'pay-df', plan_id: null }];
+});
+
+await scenario('nastavenia: IBAN a ukážka QR', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/nastavenia`);
+  await page.getByText('Platby cez QR kód').waitFor();
+  await page.locator('img[alt="QR kód na platbu"]').waitFor();
+  const inp = page.getByPlaceholder('SK..');
+  await inp.fill('SK31 1200 0000 1987 4263 7542');
+  await page.getByText('IBAN nie je správny').waitFor();
+  await inp.fill('sk31 1200 0000 1987 4263 7541');
+  await page.getByRole('button', { name: 'Uložiť' }).first().click();
+  await page.waitForTimeout(400);
+  const w = mock.writes.find((x) => x.table === 'trainer_settings');
+  assert.equal(w.body.iban, 'SK3112000000198742637541');
 });
 
 await scenario('klient vidí zakúpený program', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
