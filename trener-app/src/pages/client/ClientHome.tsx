@@ -12,6 +12,7 @@ import type { Appointment, Checkin, IntakeForm, Message, PlanWorkout, WorkoutExe
 import { Badge, Card, Empty, Icon, LinkButton, Spinner } from '../../components/ui';
 import { dayForDate } from '../../components/ClientViews';
 import { CalorieBurnCard } from '../../components/CalorieBurn';
+import { MyPrograms } from '../../components/Programs';
 
 interface PackageStatus { name: string; sessions_total: number; sessions_used: number; sessions_left: number; valid_until: string | null;
   last_date: string | null; last_status: 'completed' | 'no_show' | null; next_date: string | null }
@@ -89,6 +90,8 @@ export default function ClientHome() {
       </div>
 
       {data.pkg && <PackageCard p={data.pkg} />}
+
+      <MyPrograms />
 
       <CalorieBurnCard client={c} compact />
 

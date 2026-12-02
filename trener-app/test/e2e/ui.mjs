@@ -60,6 +60,8 @@ function fixtures() {
     foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
     checkins: [], messages: [], package_usage: [{ id: 'pk1', client_id: 'cl1', kind: 'package', name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_from: addDays(TODAY, -30), valid_until: addDays(TODAY, 30), price_eur: 300, active: true }],
     calorie_burns: [],
+    documents: [{ id: 'doc1', trainer_id: TRAINER.id, title: 'DOMA FIT – domáci tréningový program', description: '10-týždňový program', path: `${TRAINER.id}/docs/x.pdf`, price_eur: 39.99, template_plan_id: 'p1', created_at: TODAY }],
+    document_access: [],
     body_measurements: [
       { id: 'ib1', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -35), inbody: true, weight_kg: 74.0, skeletal_muscle_kg: 28.9, fat_mass_kg: 22.5, body_fat_pct: 30.4, visceral_fat_level: 8, bmr_kcal: 1420, inbody_score: 71, created_at: TODAY },
       { id: 'ib2', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -5), inbody: true, weight_kg: 72.4, skeletal_muscle_kg: 29.6, fat_mass_kg: 20.3, body_fat_pct: 28.0, visceral_fat_level: 7, bmr_kcal: 1445, inbody_score: 75, created_at: TODAY },
@@ -98,6 +100,8 @@ async function scenario(name, user, viewport, fn, colorScheme = 'light') {
   const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava', colorScheme, ...(viewport.width < 500 ? { isMobile: true, hasTouch: true } : {}) });
   const mock = createMock(fixtures(), {
     shift_workouts: () => 2,
+    add_doma_fit_template: () => 'tpl-df',
+    copy_training_plan: () => 'plan-new',
     invite_info: () => [{ client_name: 'Zuzana Malá', client_email: 'zuzka@x.sk', trainer_name: 'Mario' }],
     my_package_status: () => [{ name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_until: addDays(TODAY, 30), last_date: new Date().toISOString(), last_status: 'completed', next_date: null }],
   });
@@ -388,6 +392,31 @@ await scenario('klient zapíše spálené kalórie', CLIENT_USER, { width: 390, 
   const b = mock.writes.find((w) => w.method === 'POST' && w.table === 'calorie_burns');
   assert.equal(b.body.kcal, 512);
   assert.equal(b.body.client_id, 'cl1');
+});
+
+await scenario('programy: DOMA FIT a predaj PDF', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/kniznica/programy`);
+  await page.getByRole('button', { name: 'Pridať DOMA FIT do knižnice' }).click();
+  await page.waitForTimeout(300);
+  assert.ok(mock.writes.find((w) => w.method === 'RPC' && w.table === 'add_doma_fit_template'));
+  await page.getByRole('button', { name: 'Sprístupniť klientovi' }).click();
+  await page.getByRole('dialog').locator('select').first().selectOption('cl1');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sprístupniť' }).click();
+  await page.waitForTimeout(500);
+  const acc = mock.writes.find((w) => w.method === 'POST' && w.table === 'document_access');
+  assert.equal(acc.body.client_id, 'cl1');
+  const pay = mock.writes.find((w) => w.method === 'POST' && w.table === 'payments');
+  assert.equal(pay.body.amount_eur, 39.99);
+  assert.equal(pay.body.status, 'paid');
+  const cp = mock.writes.find((w) => w.method === 'RPC' && w.table === 'copy_training_plan');
+  assert.equal(cp.body.p_src, 'p1');
+  assert.equal(cp.body.p_client, 'cl1');
+});
+
+await scenario('klient vidí zakúpený program', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('Moje programy').waitFor();
+  await page.getByText('DOMA FIT – domáci tréningový program').waitFor();
 });
 
 await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {

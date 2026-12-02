@@ -11,11 +11,13 @@ import type { Exercise, Food, MealPlan, MessageTemplate, Recipe, RecipeItem, Tra
 import { Badge, Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Tabs, Textarea, useAction } from '../../components/ui';
 import { NewMealPlanModal, NewPlanModal } from '../../components/planModals';
 import { FoodPicker } from './MealPlanBuilder';
+import { ProgramsTab } from '../../components/Programs';
 
 const TABS = [
   { key: 'cviky', label: 'Cviky' },
   { key: 'potraviny', label: 'Potraviny' },
   { key: 'recepty', label: 'Recepty' },
+  { key: 'programy', label: 'Programy' },
   { key: 'sablony', label: 'Šablóny plánov' },
   { key: 'spravy', label: 'Šablóny správ' },
 ] as const;
@@ -32,6 +34,7 @@ export default function Library() {
       {t === 'cviky' && <ExercisesTab />}
       {t === 'potraviny' && <FoodsTab />}
       {t === 'recepty' && <RecipesTab />}
+      {t === 'programy' && <ProgramsTab />}
       {t === 'sablony' && <TemplatesTab />}
       {t === 'spravy' && <MessageTemplatesTab />}
     </div>

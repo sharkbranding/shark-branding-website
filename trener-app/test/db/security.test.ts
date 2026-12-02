@@ -56,7 +56,7 @@ async function expectDenied(p: Promise<unknown>) {
 }
 
 const CLIENT_TABLES = ['client_notes', 'intake_forms', 'training_plans', 'workout_logs', 'set_logs', 'meal_plans',
-  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments', 'body_measurements', 'calorie_burns'];
+  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments', 'body_measurements', 'calorie_burns', 'document_access'];
 
 beforeAll(async () => {
   await db.connect();
@@ -457,5 +457,40 @@ describe('kalórie', () => {
     await asCommit(ids.trainer, (q) => q(`update clients set sex = 'f', activity_level = 1.55, nutrition_goal = 'lose', kcal_override = 1650 where id = $1`, [ids.jana]));
     const c = await as(ids.janaUser, (q) => q(`select sex, nutrition_goal, kcal_override from clients`));
     expect(c.rows[0]).toEqual({ sex: 'f', nutrition_goal: 'lose', kcal_override: 1650 });
+  });
+});
+
+describe('DOMA FIT a predávané materiály', () => {
+  it('tréner pridá šablónu DOMA FIT (30 tréningov) a priradí ju klientovi', async () => {
+    const t = (await db.query(`insert into auth.users (email, raw_app_meta_data) values ('dfit@x.sk', '{"role":"trainer"}') returning id`)).rows[0].id;
+    const plan = await asCommit(t, async (q) => (await q('select add_doma_fit_template() id')).rows[0].id);
+    const w = await db.query(`select count(*)::int n, count(distinct week)::int weeks from plan_workouts where plan_id = $1`, [plan]);
+    expect(w.rows[0]).toEqual({ n: 30, weeks: 10 });
+    const ex = await db.query(`select e.name, we.sets, we.reps, we.rest_sec from workout_exercises we join exercises e on e.id = we.exercise_id
+      join plan_workouts pw on pw.id = we.workout_id where pw.plan_id = $1 and pw.week = 10 and pw.weekday = 0 order by we.position`, [plan]);
+    expect(ex.rows[3]).toEqual({ name: 'Burpees', sets: 4, reps: '40 s', rest_sec: 20 });
+    await as(t, async (q) => { await expect(q('select add_doma_fit_template()')).rejects.toThrow(/už existuje/); });
+    await as(ids.janaUser, async (q) => { await expect(q('select add_doma_fit_template()')).rejects.toThrow(/Iba pre trénera/); });
+  });
+
+  it('PDF vidí iba klient, ktorému ho tréner sprístupnil', async () => {
+    const path = `${ids.trainer}/docs/doma-fit.pdf`;
+    const doc = await asCommit(ids.trainer, async (q) => {
+      const d = (await q(`insert into documents (trainer_id, title, path, price_eur) values ($1, 'DOMA FIT', $2, 39.99) returning id`, [ids.trainer, path])).rows[0].id;
+      await q(`insert into document_access (trainer_id, document_id, client_id) values ($1, $2, $3)`, [ids.trainer, d, ids.jana]);
+      return d;
+    });
+    await db.query(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [path]);
+    await as(ids.janaUser, async (q) => {
+      expect((await q('select title from documents')).rows).toEqual([{ title: 'DOMA FIT' }]);
+      expect((await q(`select name from storage.objects where name = $1`, [path])).rowCount).toBe(1);
+    });
+    await as(ids.peterUser, async (q) => {
+      expect((await q('select * from documents')).rowCount).toBe(0);
+      expect((await q(`select name from storage.objects where name = $1`, [path])).rowCount).toBe(0);
+    });
+    await as(ids.trainer2, async (q) => {
+      await expectDenied(q(`insert into document_access (trainer_id, document_id, client_id) values ($1, $2, $3)`, [ids.trainer2, doc, ids.eva]));
+    });
   });
 });
