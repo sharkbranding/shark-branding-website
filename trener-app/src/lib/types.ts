@@ -22,7 +22,7 @@ export interface Client {
   mod_training: boolean; mod_nutrition: boolean; mod_checkins: boolean; mod_calendar: boolean;
   mod_messages: boolean; mod_progress: boolean;
   checkin_weekday: number; checkin_every_weeks: number; checkin_start: string; checkin_metrics: string[];
-  checkin_questions: CheckinQuestion[]; invited_at: string | null; created_at: string;
+  checkin_questions: CheckinQuestion[]; invited_at: string | null; invite_token?: string | null; created_at: string;
 }
 
 export interface ClientNote { id: string; client_id: string; checkin_id: string | null; body: string; pinned: boolean; created_at: string }
@@ -129,4 +129,10 @@ export interface PackageUsage {
 export interface Payment {
   id: string; client_id: string; package_id: string | null; amount_eur: number; description: string | null;
   period_month: string | null; due_date: string; status: 'unpaid' | 'paid' | 'cancelled'; paid_on: string | null; created_at: string;
+}
+
+export interface BodyMeasurement {
+  id: string; trainer_id: string; client_id: string; measured_on: string; weight_kg: number | null; body_fat_pct: number | null;
+  waist_cm: number | null; hips_cm: number | null; chest_cm: number | null; arm_cm: number | null; thigh_cm: number | null;
+  note: string | null; created_at: string;
 }

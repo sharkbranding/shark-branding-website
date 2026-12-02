@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase, must } from '../../../lib/supabase';
-import { callFunction } from '../../../lib/api';
-import { fmtDateTime } from '../../../lib/dates';
+import { ensureInviteLink } from '../../../lib/api';
+import { BRAND } from '../../../lib/brand';
 import { MODULES, STATUS_LABEL } from '../../../lib/labels';
 import type { Client, ClientStatus } from '../../../lib/types';
-import { Button, Card, Checkbox, useAction } from '../../../components/ui';
+import { Button, Card, Checkbox, Input, useAction, useToast } from '../../../components/ui';
 
 export default function SettingsTab({ client, onChanged }: { client: Client; onChanged: () => void }) {
   const nav = useNavigate();
+  const toast = useToast();
   const [mods, setMods] = useState(() => Object.fromEntries(MODULES.map((m) => [m.key, client[m.key]])) as Record<(typeof MODULES)[number]['key'], boolean>);
   const [withIntake, setWithIntake] = useState(true);
+  const [link, setLink] = useState<string | null>(client.invite_token ? `${location.origin}/pozvanka/${client.invite_token}` : null);
   const { busy, run } = useAction();
+  const first = client.full_name.split(' ')[0];
+  const text = link ? `Ahoj ${first}, tu je tvoja pozvánka do aplikácie ${BRAND.name}: ${link}` : '';
 
   async function saveModules() {
     await run(async () => { must(await supabase.from('clients').update(mods).eq('id', client.id).select('id')); onChanged(); }, 'Moduly uložené');
@@ -19,9 +23,13 @@ export default function SettingsTab({ client, onChanged }: { client: Client; onC
   async function setStatus(s: ClientStatus) {
     await run(async () => { must(await supabase.from('clients').update({ status: s }).eq('id', client.id).select('id')); onChanged(); }, `Stav: ${STATUS_LABEL[s]}`);
   }
-  async function invite() {
-    if (!client.email) { alert('Klient nemá vyplnený e-mail (upravte profil).'); return; }
-    await run(async () => { await callFunction('invite-client', { clientId: client.id, withIntake }); onChanged(); }, 'Pozvánka odoslaná');
+  async function createLink() {
+    const l = await run(() => ensureInviteLink(client.id, withIntake), 'Odkaz je pripravený');
+    if (l) setLink(l);
+  }
+  async function share() {
+    if (navigator.share) { try { await navigator.share({ title: `Pozvánka – ${BRAND.name}`, text }); } catch { /* zrušené */ } }
+    else { await navigator.clipboard?.writeText(text); toast('Skopírované'); }
   }
   async function sendIntakeOnly() {
     const { data: existing } = await supabase.from('intake_forms').select('status').eq('client_id', client.id).maybeSingle();
@@ -39,22 +47,30 @@ export default function SettingsTab({ client, onChanged }: { client: Client; onC
 
   return (
     <div className="grid-2">
-      <Card title="Sprístupnené moduly klientskej zóny" actions={<Button size="sm" variant="primary" onClick={saveModules} busy={busy}>Uložiť</Button>}>
-        <p className="small muted">Klient uvidí iba zapnuté časti. Prístup sa kontroluje aj na serveri.</p>
-        <div className="stack-sm">
-          {MODULES.map((m) => <Checkbox key={m.key} checked={mods[m.key]} onChange={(v) => setMods((s) => ({ ...s, [m.key]: v }))} label={m.label} />)}
-        </div>
-      </Card>
-      <Card title="Prístup klienta">
+      <Card title="Pozvať do aplikácie">
         <div className="stack">
-          {client.user_id ? <p>Klient má aktívny účet ({client.email}).</p>
-            : client.invited_at ? <p>Pozvánka odoslaná {fmtDateTime(client.invited_at)}.</p>
-              : <p className="muted">Klient zatiaľ nemá prístup do klientskej zóny.</p>}
-          {!client.user_id && <>
-            <Checkbox checked={withIntake} onChange={setWithIntake} label="Spolu so vstupným dotazníkom" />
-            <Button variant="primary" icon="mail" onClick={invite} busy={busy}>{client.invited_at ? 'Poslať pozvánku znova' : 'Poslať pozvánku'}</Button>
+          {client.user_id ? <p>✅ {first} už má aplikáciu a je prepojený so svojím profilom.</p> : <>
+            <p className="small muted">Vytvor odkaz a pošli ho klientovi (WhatsApp, SMS, e-mail). Po otvorení si zvolí e-mail a heslo a hneď uvidí svoje plány.</p>
+            {!link ? <>
+              <Checkbox checked={withIntake} onChange={setWithIntake} label="Spolu so vstupným dotazníkom" />
+              <Button variant="primary" icon="send" onClick={createLink} busy={busy}>Vytvoriť pozývací odkaz</Button>
+            </> : <>
+              <Input readOnly value={link} onFocus={(e) => e.target.select()} />
+              <div className="row">
+                <Button variant="primary" icon="send" onClick={share}>Poslať</Button>
+                <a className="btn btn-secondary btn-md" href={`https://wa.me/${(client.phone ?? '').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                <a className="btn btn-secondary btn-md" href={`sms:${client.phone ?? ''}?&body=${encodeURIComponent(text)}`}>SMS</a>
+                {client.email && <a className="btn btn-secondary btn-md" href={`mailto:${client.email}?subject=${encodeURIComponent('Pozvánka do aplikácie ' + BRAND.name)}&body=${encodeURIComponent(text)}`}>E-mail</a>}
+                <Button icon="copy" onClick={async () => { await navigator.clipboard?.writeText(link); toast('Odkaz skopírovaný'); }}>Kopírovať</Button>
+              </div>
+            </>}
           </>}
           {client.user_id && <Button icon="clipboard" onClick={sendIntakeOnly}>Poslať vstupný dotazník</Button>}
+        </div>
+      </Card>
+      <Card title="Čo klient v aplikácii uvidí" actions={<Button size="sm" variant="primary" onClick={saveModules} busy={busy}>Uložiť</Button>}>
+        <div className="stack-sm">
+          {MODULES.map((m) => <Checkbox key={m.key} checked={mods[m.key]} onChange={(v) => setMods((s) => ({ ...s, [m.key]: v }))} label={m.label} />)}
         </div>
       </Card>
       <Card title="Stav spolupráce">
@@ -63,7 +79,7 @@ export default function SettingsTab({ client, onChanged }: { client: Client; onC
             <Button key={s} variant={client.status === s ? 'primary' : 'secondary'} onClick={() => setStatus(s)}>{STATUS_LABEL[s]}</Button>
           ))}
         </div>
-        <p className="small muted" style={{ marginTop: 8 }}>Archivovaný klient stratí prístup do klientskej zóny, jeho údaje ostanú zachované.</p>
+        <p className="small muted" style={{ marginTop: 8 }}>Archivovaný klient stratí prístup do aplikácie, jeho údaje ostanú zachované.</p>
       </Card>
       <Card title="Vymazanie">
         <Button variant="danger" icon="trash" onClick={remove}>Vymazať klienta natrvalo</Button>

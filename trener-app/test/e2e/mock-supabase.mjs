@@ -31,7 +31,7 @@ export function createMock(tables, rpc = {}) {
     const wantsObject = (headers['accept'] ?? '').includes('vnd.pgrst.object');
     const reply = (status, body, extra = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', ...extra }, body: body === undefined ? '' : JSON.stringify(body) });
     if (method === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
-    if (url.pathname.startsWith('/auth/v1/')) return reply(200, {});
+    if (url.pathname.startsWith('/auth/v1/')) { if (method === 'POST') writes.push({ method: 'AUTH', table: url.pathname, body: req.postData() ? JSON.parse(req.postData()) : null }); return reply(200, {}); }
     if (url.pathname.startsWith('/storage/v1/')) return reply(200, { Key: 'x', signedURL: '/x' });
     const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([\w]+)/);
     if (!m) return reply(404, {});

@@ -56,7 +56,7 @@ async function expectDenied(p: Promise<unknown>) {
 }
 
 const CLIENT_TABLES = ['client_notes', 'intake_forms', 'training_plans', 'workout_logs', 'set_logs', 'meal_plans',
-  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments'];
+  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments', 'body_measurements'];
 
 beforeAll(async () => {
   await db.connect();
@@ -72,6 +72,7 @@ beforeAll(async () => {
   ids.eva = (await db.query('select seed_demo_online($1,$2) id', [ids.trainer2, ids.evaUser])).rows[0].id;
   ids.lucia = (await db.query(`select id from clients where full_name = 'Lucia Bieliková' and trainer_id = $1`, [ids.trainer])).rows[0].id;
   ids.martin = (await db.query(`select id from clients where full_name = 'Martin Kováč'`)).rows[0].id;
+  await db.query(`insert into body_measurements (trainer_id, client_id, weight_kg) values ($1, $2, 80), ($1, $3, 70), ($4, $5, 60)`, [ids.trainer, ids.peter, ids.jana, ids.trainer2, ids.eva]);
 });
 
 afterAll(async () => { await db.end(); });
@@ -355,5 +356,68 @@ describe('jedálniček', () => {
       const orig = (await q(`select count(*)::int n from meal_items mi join meals m on m.id = mi.meal_id where m.day_id = $1`, [day.day_id])).rows[0].n;
       expect(cnt).toBe(orig);
     });
+  });
+});
+
+describe('pozývací odkaz a ukážkové dáta tlačidlom', () => {
+  it('klient sa zaregistruje cez odkaz a prepojí sa iba so svojím profilom', async () => {
+    const cid = (await db.query(`insert into clients (trainer_id, full_name, email, invite_token) values ($1, 'Zuzka', 'zuzka@x.sk', 'tok_zuzka_1234567890abcdef') returning id`, [ids.trainer])).rows[0].id;
+    // ktokoľvek s odkazom vidí iba meno, e-mail a meno trénera
+    const info = await as(null, (q) => q(`select * from invite_info('tok_zuzka_1234567890abcdef')`));
+    expect(info.rows[0]).toEqual({ client_name: 'Zuzka', client_email: 'zuzka@x.sk', trainer_name: 'Mario' });
+    expect((await as(null, (q) => q(`select * from invite_info('zly')`))).rowCount).toBe(0);
+    // registrácia s tokenom
+    const uid = (await db.query(`insert into auth.users (email, raw_user_meta_data) values ('zuzka@x.sk', '{"invite_token":"tok_zuzka_1234567890abcdef"}') returning id`)).rows[0].id;
+    const c = await db.query(`select user_id, invite_token from clients where id = $1`, [cid]);
+    expect(c.rows[0]).toEqual({ user_id: uid, invite_token: null });
+    await as(uid, async (q) => {
+      expect((await q('select id from clients')).rows.map((r) => r.id)).toEqual([cid]);
+      expect((await q('select * from appointments')).rowCount).toBe(0);
+    });
+    // odkaz sa nedá použiť druhýkrát
+    const other = (await db.query(`insert into auth.users (email, raw_user_meta_data) values ('druhy@x.sk', '{"invite_token":"tok_zuzka_1234567890abcdef"}') returning id`)).rows[0].id;
+    await as(other, async (q) => { expect((await q('select * from clients')).rowCount).toBe(0); });
+    await as(other, async (q) => { await expect(q(`select accept_invite('tok_zuzka_1234567890abcdef')`)).rejects.toThrow(/neplatná/); });
+  });
+
+  it('existujúci klientsky účet prijme pozvánku; tréner nemôže', async () => {
+    const cid = (await db.query(`insert into clients (trainer_id, full_name, invite_token) values ($1, 'Monika', 'tok_monika_1234567890abc') returning id`, [ids.trainer])).rows[0].id;
+    const uid = (await db.query(`insert into auth.users (email) values ('monika@x.sk') returning id`)).rows[0].id;
+    await as(ids.trainer2, async (q) => { await expect(q(`select accept_invite('tok_monika_1234567890abc')`)).rejects.toThrow(/trénera/); });
+    const r = await as(uid, (q) => q(`select accept_invite('tok_monika_1234567890abc') id`));
+    expect(r.rows[0].id).toBe(cid);
+  });
+
+  it('tréner nahrá ukážkové dáta tlačidlom, klient nemôže', async () => {
+    const t = (await db.query(`insert into auth.users (email, raw_app_meta_data) values ('novy.trener@x.sk', '{"role":"trainer"}') returning id`)).rows[0].id;
+    await asCommit(t, (q) => q('select seed_demo_for_me()'));
+    const r = await db.query(`select full_name, user_id is null as no_user, invite_token is not null as has_link from clients where trainer_id = $1 order by full_name`, [t]);
+    expect(r.rows.map((x) => x.full_name)).toEqual(['Jana Horváthová', 'Lucia Bieliková', 'Martin Kováč', 'Peter Novák']);
+    expect(r.rows.filter((x) => x.has_link).length).toBe(2);
+    await as(t, async (q) => { await expect(q('select seed_demo_for_me()')).rejects.toThrow(/už sú nahraté/); });
+    await as(ids.janaUser, async (q) => { await expect(q('select seed_demo_for_me()')).rejects.toThrow(/Iba pre trénera/); });
+  });
+
+  it('nepravidelný check-in (0) je povolený', async () => {
+    await as(ids.trainer, async (q) => { await q(`update clients set checkin_every_weeks = 0 where id = $1`, [ids.peter]); });
+  });
+});
+
+describe('zostatok balíka pre klienta', () => {
+  it('klient vidí zostatok a posledný tréning; po odkliknutí „prišiel“ sa zníži', async () => {
+    const before = (await as(ids.peterUser, (q) => q('select * from my_package_status()'))).rows[0];
+    expect(before).toMatchObject({ name: 'Balík 10 osobných tréningov', sessions_total: 10 });
+    const appt = (await db.query(`select id from appointments where client_id = $1 and status = 'scheduled' and package_id is not null order by starts_at limit 1`, [ids.peter])).rows[0].id;
+    await asCommit(ids.trainer, (q) => q(`update appointments set status = 'completed' where id = $1`, [appt]));
+    const after = (await as(ids.peterUser, (q) => q('select * from my_package_status()'))).rows[0];
+    expect(after.sessions_left).toBe(before.sessions_left - 1);
+    expect(after.last_status).toBe('completed');
+    // vypnutý modul termínov zostatok neskryje
+    await db.query(`update clients set mod_calendar = false where id = $1`, [ids.peter]);
+    expect((await as(ids.peterUser, (q) => q('select * from my_package_status()'))).rows[0].sessions_left).toBe(after.sessions_left);
+    await db.query(`update clients set mod_calendar = true where id = $1`, [ids.peter]);
+    await asCommit(ids.trainer, (q) => q(`update appointments set status = 'scheduled' where id = $1`, [appt]));
+    // tréner a cudzí klient
+    expect((await as(ids.evaUser, (q) => q('select * from my_package_status()'))).rows.every((r) => r.name !== 'Balík 10 osobných tréningov')).toBe(true);
   });
 });

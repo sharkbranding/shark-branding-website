@@ -8,6 +8,7 @@ import { ClientLayout } from './components/ClientLayout';
 import Login from './pages/Login';
 import SetPassword from './pages/SetPassword';
 import Register from './pages/Register';
+import Invite from './pages/Invite';
 
 const Dashboard = lazy(() => import('./pages/trainer/Dashboard'));
 const Clients = lazy(() => import('./pages/trainer/Clients'));
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/prihlasenie" element={<Login />} />
         <Route path="/registracia" element={<Register />} />
         <Route path="/nastavit-heslo" element={<SetPassword />} />
+        <Route path="/pozvanka/:token" element={<Invite />} />
 
         <Route path="/t" element={<RequireRole role="trainer"><TrainerLayout /></RequireRole>}>
           <Route index element={<Dashboard />} />

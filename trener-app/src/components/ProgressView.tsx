@@ -7,6 +7,7 @@ import { num } from '../lib/format';
 import { MEASUREMENTS } from '../lib/labels';
 import { estimate1RM } from '../lib/training';
 import { supabase, must } from '../lib/supabase';
+import type { BodyMeasurement } from '../lib/types';
 import { LineChart } from './LineChart';
 import { Card, Empty, Select, Spinner } from './ui';
 
@@ -14,13 +15,14 @@ const COLORS = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#db2777'];
 
 export function ProgressView({ clientId, showCheckins = true, showTraining = true }: { clientId: string; showCheckins?: boolean; showTraining?: boolean }) {
   const { data, loading } = useLoad(async () => {
-    const [checkins, logs, workouts] = await Promise.all([
+    const [checkins, logs, workouts, meas] = await Promise.all([
       showCheckins ? fetchCheckins(clientId) : Promise.resolve([]),
       showTraining ? fetchLogs(clientId) : Promise.resolve([]),
       showTraining ? supabase.from('plan_workouts').select('id, scheduled_date, plan:training_plans!inner(client_id, status)')
         .eq('plan.client_id', clientId).eq('plan.status', 'published').gte('scheduled_date', addDays(today(), -84)).lt('scheduled_date', today()).then(must) : Promise.resolve([]),
+      supabase.from('body_measurements').select('*').eq('client_id', clientId).order('measured_on').then((r) => (r.data ?? []) as BodyMeasurement[]),
     ]);
-    return { checkins: [...checkins].reverse(), logs, workouts: workouts as { id: string; scheduled_date: string }[] };
+    return { checkins: [...checkins].reverse(), logs, workouts: workouts as { id: string; scheduled_date: string }[], meas };
   }, [clientId]);
   const [exId, setExId] = useState('');
 
@@ -32,10 +34,11 @@ export function ProgressView({ clientId, showCheckins = true, showTraining = tru
 
   if (loading || !data) return <Spinner />;
   const ci = data.checkins;
-  const weight = ci.filter((c) => c.weight_kg != null).map((c) => ({ x: c.period_date, y: Number(c.weight_kg) }));
+  const rows = [...ci.map((c) => ({ ...c, d: c.period_date })), ...data.meas.map((m) => ({ ...m, d: m.measured_on }))].sort((a, b) => (a.d < b.d ? -1 : 1));
+  const weight = rows.filter((c) => c.weight_kg != null).map((c) => ({ x: c.d, y: Number(c.weight_kg) }));
   const measSeries = MEASUREMENTS.map((m, i) => ({
     label: m.label, color: COLORS[i],
-    points: ci.filter((c) => c[m.key] != null).map((c) => ({ x: c.period_date, y: Number(c[m.key]) })),
+    points: rows.filter((c) => c[m.key] != null).map((c) => ({ x: c.d, y: Number(c[m.key]) })),
   })).filter((s) => s.points.length);
 
   // splnené tréningy po týždňoch
@@ -61,7 +64,7 @@ export function ProgressView({ clientId, showCheckins = true, showTraining = tru
 
   return (
     <div className="grid-2">
-      {showCheckins && (
+      {(showCheckins || weight.length > 0) && (
         <Card title="Hmotnosť">
           {weight.length ? <>
             <LineChart series={[{ label: 'Hmotnosť', color: COLORS[0], points: weight }]} unit="kg" />

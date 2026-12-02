@@ -21,7 +21,6 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
-    "@netlify/functions": "^2.8.2",
     "@types/node": "^22.7.4",
     "@types/pg": "^8.11.10",
     "@types/react": "^18.3.11",

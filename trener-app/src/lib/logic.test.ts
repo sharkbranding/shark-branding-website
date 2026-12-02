@@ -22,6 +22,10 @@ describe('check-iny', () => {
     expect(nextDue(s, '2026-11-25')).toBe('2026-11-29');
     expect(currentDue({ ...s, checkin_every_weeks: 2 }, '2026-11-25')).toBe('2026-11-15');
   });
+  it('nepravidelný check-in nikdy nie je oneskorený', () => {
+    const st = checkinState({ ...s, checkin_every_weeks: 0 }, [], '2026-11-24');
+    expect(st).toEqual({ due: null, submitted: null, daysLate: 0, next: null });
+  });
   it('oneskorený a odoslaný check-in', () => {
     expect(checkinState(s, [], '2026-11-24').daysLate).toBe(2);
     const st = checkinState(s, [{ period_date: '2026-11-22' }], '2026-11-24');

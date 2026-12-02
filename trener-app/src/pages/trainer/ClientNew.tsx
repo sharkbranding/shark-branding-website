@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { supabase, must } from '../../lib/supabase';
-import { callFunction } from '../../lib/api';
+import { ensureInviteLink } from '../../lib/api';
 import { Button, Card, Checkbox, PageHeader, useAction, useToast } from '../../components/ui';
 import { ClientForm, modulesFor, type ClientDraft } from '../../components/ClientForm';
 
@@ -23,13 +23,10 @@ export default function ClientNew() {
       return row.id;
     }, 'Klient založený');
     if (!id) return;
-    if (invite && draft.email) {
-      try {
-        await callFunction('invite-client', { clientId: id, withIntake: true });
-        toast('Pozvánka a dotazník odoslané');
-      } catch (err) {
-        toast(`Klient je založený, pozvánku sa nepodarilo odoslať: ${(err as Error).message}`, 'err');
-      }
+    if (invite) {
+      try { await ensureInviteLink(id, true); } catch (err) { toast((err as Error).message, 'err'); }
+      nav(`/t/klienti/${id}/nastavenia`);
+      return;
     }
     nav(`/t/klienti/${id}`);
   }
@@ -40,8 +37,8 @@ export default function ClientNew() {
       <Card>
         <ClientForm value={draft} onChange={setDraft} />
         <hr />
-        <Checkbox checked={invite} onChange={setInvite} label="Hneď poslať pozvánku do klientskej zóny so vstupným dotazníkom (vyžaduje e-mail)" />
-        <p className="small muted">Klienta môžete založiť aj bez pozvánky a pozvať ho neskôr v jeho profile.</p>
+        <Checkbox checked={invite} onChange={setInvite} label="Pozvať do aplikácie (vytvorí sa odkaz so vstupným dotazníkom, ktorý mu pošleš)" />
+        <p className="small muted">Klienta môžeš založiť aj bez pozvánky a pozvať ho neskôr v jeho profile.</p>
       </Card>
     </form>
   );

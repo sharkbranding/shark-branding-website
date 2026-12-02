@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import { supabase, must } from '../../../lib/supabase';
 import { useLoad } from '../../../lib/hooks';
 import { fmtDate, fmtDateTime, timeAgo, today } from '../../../lib/dates';
-import { APPT_KIND_LABEL, INTAKE_QUESTIONS, PLAN_STATUS_LABEL } from '../../../lib/labels';
+import { INTAKE_QUESTIONS, PLAN_STATUS_LABEL } from '../../../lib/labels';
 import type { Appointment, Checkin, Client, ClientNote, IntakeForm, MealPlan, PackageUsage, TrainingPlan } from '../../../lib/types';
 import { Badge, Button, Card, Empty, Icon, Modal, Textarea, useAction } from '../../../components/ui';
 import { ClientForm, type ClientDraft } from '../../../components/ClientForm';
-import { PackageSummary } from '../../../components/forms';
 import { planEndDate } from '../../../lib/training';
+import { AttendanceCard, WeightCard } from '../../../components/ClientCards';
 
 export function IntakeAnswers({ intake }: { intake: IntakeForm | null | undefined }) {
   if (!intake) return <p className="muted small">Dotazník nebol odoslaný.</p>;
@@ -67,6 +67,8 @@ export default function OverviewTab({ client, onChanged }: { client: Client; onC
   return (
     <div className="grid-2">
       <div className="stack">
+        <AttendanceCard client={client} />
+        <WeightCard client={client} />
         <Card title="Profil" actions={<Button size="sm" icon="edit" onClick={() => { setDraft(client); setEdit(true); }}>Upraviť</Button>}>
           <div className="stack-sm">
             <div className="row small">
@@ -126,12 +128,6 @@ export default function OverviewTab({ client, onChanged }: { client: Client; onC
             </div>
           )}
         </Card>
-        <Card title="Najbližšie termíny" actions={<Link to={`/t/klienti/${client.id}/terminy`} className="small">Všetky</Link>}>
-          {!data?.appts.length ? <Empty>Žiadne naplánované termíny.</Empty> : (
-            <div className="list">{data.appts.map((a) => <div key={a.id} className="list-item"><b>{fmtDateTime(a.starts_at)}</b><span className="muted">{APPT_KIND_LABEL[a.kind]}</span></div>)}</div>
-          )}
-        </Card>
-        {data?.pkgs.map((p) => <Card key={p.id} title="Balík / paušál"><PackageSummary p={p} /></Card>)}
         {data?.lastCi && (
           <Card title="Posledný check-in" actions={<Link to={`/t/checkin/${data.lastCi.id}`} className="small">Otvoriť</Link>}>
             <div className="row">

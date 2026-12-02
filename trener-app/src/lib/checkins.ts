@@ -10,8 +10,11 @@ export function firstDue(s: Settings): string {
   return addDays(s.checkin_start, offset);
 }
 
+export const isIrregular = (s: Pick<Settings, 'checkin_every_weeks'>) => !s.checkin_every_weeks;
+
 /** posledný termín, ktorý už nastal (<= dnes), alebo null */
 export function currentDue(s: Settings, todayIso: string): string | null {
+  if (isIrregular(s)) return null;
   const first = firstDue(s);
   if (todayIso < first) return null;
   const step = 7 * Math.max(1, s.checkin_every_weeks);
@@ -19,7 +22,8 @@ export function currentDue(s: Settings, todayIso: string): string | null {
   return addDays(first, n * step);
 }
 
-export function nextDue(s: Settings, todayIso: string): string {
+export function nextDue(s: Settings, todayIso: string): string | null {
+  if (isIrregular(s)) return null;
   const first = firstDue(s);
   if (todayIso <= first) return first;
   const cur = currentDue(s, todayIso)!;
@@ -30,7 +34,7 @@ export interface CheckinState {
   due: string | null;           // aktuálny termín
   submitted: Checkin | null;    // check-in odoslaný k aktuálnemu termínu
   daysLate: number;             // koľko dní po termíne bez odoslania
-  next: string;                 // najbližší termín
+  next: string | null;          // najbližší termín (null = nepravidelne)
 }
 
 /** Stav check-inu k dnešku. Check-in sa páruje s termínom podľa period_date. */

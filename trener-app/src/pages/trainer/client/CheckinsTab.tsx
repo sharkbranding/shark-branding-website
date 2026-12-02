@@ -39,7 +39,8 @@ export default function CheckinsTab({ client, onChanged }: { client: Client; onC
     <div className="grid-2">
       <Card title="Check-iny" actions={client.mod_checkins && <Button size="sm" icon="bell" onClick={remind}>Pripomenúť</Button>}>
         {!client.mod_checkins && <div className="warn-box" style={{ marginBottom: 10 }}>Modul Check-iny nie je klientovi sprístupnený (Nastavenia).</div>}
-        {st && client.mod_checkins && (
+        {st && client.mod_checkins && client.checkin_every_weeks === 0 && <p className="small muted">Nepravidelný check-in – klient ho posiela kedykoľvek.</p>}
+        {st && client.mod_checkins && client.checkin_every_weeks > 0 && (
           <p className="small">
             {st.due ? (st.submitted ? <>Aktuálny check-in ({fmtDate(st.due)}) je odoslaný.</> : <Badge tone="amber">Chýba check-in za {fmtDate(st.due)} ({st.daysLate} d)</Badge>) : 'Prvý check-in ešte nenastal.'}
             {' '}Najbližší termín: <b>{fmtDate(st.next)}</b>
@@ -59,11 +60,13 @@ export default function CheckinsTab({ client, onChanged }: { client: Client; onC
       <Card title="Nastavenie check-inu" actions={<Button size="sm" variant="primary" onClick={save} busy={busy}>Uložiť</Button>}>
         <div className="stack">
           <div className="form-grid">
-            <Field label="Deň"><Select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>{DAY_LONG.map((d, i) => <option key={d} value={i}>{d}</option>)}</Select></Field>
             <Field label="Frekvencia"><Select value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+              <option value={0}>nepravidelne – bez pevného dňa</option>
               <option value={1}>každý týždeň</option><option value={2}>každé 2 týždne</option><option value={4}>každé 4 týždne</option></Select></Field>
-            <Field label="Od"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+            {every > 0 && <Field label="Deň"><Select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>{DAY_LONG.map((d, i) => <option key={d} value={i}>{d}</option>)}</Select></Field>}
+            {every > 0 && <Field label="Od"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>}
           </div>
+          {every === 0 && <div className="info-box">Klient pošle check-in kedykoľvek (napr. po tréningu). Nič sa nebude zobrazovať ako oneskorené – pripomenúť ho môžeš tlačidlom Pripomenúť.</div>}
           <Field label="Sledované položky (klient vyplní iba zapnuté)">
             <div className="form-grid">
               {CHECKIN_METRICS.map((m) => (

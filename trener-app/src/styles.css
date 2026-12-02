@@ -415,3 +415,47 @@ table.table { width: 100%; border-collapse: collapse; }
 /* menu „Viac“ */
 .more-sheet .list-item { padding: 14px 4px; font-weight: 650; font-size: 1rem; }
 .install-hint { display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px dashed var(--muted); border-radius: 20px; padding: 12px 14px; }
+
+/* ---------------------------------------------------------------------
+   Kalendár trénera – týždenný pás, hodiny dňa, dochádzka
+   --------------------------------------------------------------------- */
+.week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 14px; }
+.ws-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0 8px; border-radius: 18px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: var(--text); cursor: pointer; }
+.ws-day .ws-name { font-size: .7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+.ws-day .ws-num { font-size: 1.15rem; font-weight: 800; }
+.ws-day .ws-dots { display: flex; gap: 3px; height: 6px; }
+.ws-day .ws-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.ws-day .ws-dots i.done { background: var(--green); }
+.ws-day .ws-dots i.missed { background: var(--red); }
+.ws-day .ws-dots i.planned { background: var(--text); }
+.ws-day.is-today { border: 2px solid var(--accent); }
+.ws-day.active { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+.ws-day.active .ws-name { color: inherit; opacity: .7; }
+.ws-day.active .ws-dots i.planned { background: var(--on-primary); }
+
+.timeline { display: flex; flex-direction: column; }
+.hour-row { scroll-margin-top: 90px; display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; border-top: 1px dashed var(--border); padding: 6px 0; min-height: 54px; }
+.hour-row:first-child { border-top: 0; }
+.hour { font-size: .8rem; font-weight: 700; color: var(--muted); padding-top: 10px; }
+.hour-slot { display: flex; flex-direction: column; gap: 6px; }
+.free-slot { border: 1.5px dashed var(--surface-3); background: none; border-radius: 14px; color: var(--muted); font: inherit; font-weight: 650; font-size: .85rem; padding: 10px; cursor: pointer; display: flex; align-items: center; gap: 6px; justify-content: center; }
+.free-slot:hover { border-color: var(--text); color: var(--text); }
+
+.slot-appt { display: flex; align-items: center; gap: 6px; border-radius: 16px; padding: 6px 6px 6px 8px; background: var(--surface-2); border-left: 4px solid var(--text); }
+.slot-appt.done { background: var(--green-50); border-left-color: var(--green); }
+.slot-appt.missed { background: var(--red-50); border-left-color: var(--red); }
+.slot-appt.cancelled { opacity: .55; border-left-color: var(--muted); }
+.slot-main { flex: 1; display: flex; gap: 10px; align-items: center; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; padding: 2px; min-width: 0; text-align: left; }
+.slot-main .title { display: block; font-weight: 750; }
+.slot-main .meta { display: block; font-size: .8rem; color: var(--muted); }
+.att { width: 44px; height: 44px; border-radius: 14px; border: 0; font-size: 1.15rem; font-weight: 900; cursor: pointer; flex: none; }
+.att-yes { background: var(--green); color: #fff; }
+.att-no { background: var(--red); color: #fff; }
+.att-state { border: 0; background: none; font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; padding: 6px 8px; border-radius: 10px; white-space: nowrap; }
+.att-state.yes { color: var(--green); }
+.att-state.no { color: var(--red); }
+
+.appt.planned { background: var(--surface-2); color: var(--text); border-left: 3px solid var(--text); }
+.appt.done { background: var(--green-50); color: var(--green); }
+.appt.missed { background: var(--red-50); color: var(--red); }
+.appt.cancelled { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }

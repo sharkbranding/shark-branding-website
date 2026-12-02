@@ -3,7 +3,6 @@ import { useAuth } from '../../lib/auth';
 import { supabase, must } from '../../lib/supabase';
 import { parseNum } from '../../lib/format';
 import type { TrainerSettings } from '../../lib/types';
-import { callFunction } from '../../lib/api';
 import { Button, Card, Checkbox, Field, Input, PageHeader, Spinner, useAction } from '../../components/ui';
 
 export default function Settings() {
@@ -44,8 +43,8 @@ export default function Settings() {
         </Card>
         <Card title="Ukážkové dáta">
           <div className="stack">
-            <p className="small muted">Pridá ukážkových klientov: Peter (osobné tréningy – balík, termíny, platby) a Jana (online koučing – jedálniček, check-iny), ďalších dvoch klientov bez účtu, šablóny, recepty a šablóny správ. Do klientskej zóny sa dá prihlásiť ako peter@demo.sk alebo jana@demo.sk, heslo Demo1234!.</p>
-            <Button icon="plus" busy={busy} onClick={() => run(async () => { await callFunction('seed-demo', {}); }, 'Ukážkové dáta nahraté')}>Nahrať ukážkové dáta</Button>
+            <p className="small muted">Pridá ukážkových klientov: Peter (osobné tréningy – balík, termíny, platby) a Jana (online koučing – jedálniček, check-iny), ďalších dvoch klientov bez účtu, šablóny, recepty a šablóny správ. Ich klientsku zónu si vyskúšaš cez pozývací odkaz v profile klienta (Nastavenia → Pozvať do aplikácie).</p>
+            <Button icon="plus" busy={busy} onClick={() => run(async () => { must(await supabase.rpc('seed_demo_for_me')); }, 'Ukážkové dáta nahraté – pozri Klientov')}>Nahrať ukážkové dáta</Button>
           </div>
         </Card>
         <Card title="Pravidlá upozornení na prehľade">

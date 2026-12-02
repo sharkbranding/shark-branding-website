@@ -64,12 +64,12 @@ export default function ClientCheckin() {
       <h2>Check-in {fmtDate(period)}</h2>
       {already ? (
         <Card>
-          <p>Check-in za toto obdobie je odoslaný. Ďalší termín: <b>{fmtDate(data.st.next)}</b>.</p>
+          <p>{data.st.next ? <>Check-in za toto obdobie je odoslaný. Ďalší termín: <b>{fmtDate(data.st.next)}</b>.</> : 'Dnešný check-in je odoslaný. Ďalší môžeš poslať kedykoľvek.'}</p>
           {already.trainer_reply && <><b>Odpoveď trénera:</b><p className="pre">{already.trainer_reply}</p></>}
         </Card>
       ) : (
         <>
-          {!data.st.due && <div className="info-box">Prvý check-in je naplánovaný na {fmtDate(data.st.next)}. Môžeš ho vyplniť už teraz.</div>}
+          {!data.st.due && data.st.next && <div className="info-box">Prvý check-in je naplánovaný na {fmtDate(data.st.next)}. Môžeš ho vyplniť už teraz.</div>}
           {(on('weight') || on('measurements')) && (
             <Card title="Merania">
               <div className="form-grid">

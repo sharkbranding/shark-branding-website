@@ -55,9 +55,11 @@ function fixtures() {
     ] }] }];
   return {
     profiles: [{ id: TRAINER.id, role: 'trainer', full_name: 'Mario', email: TRAINER.email }, { id: CLIENT_USER.id, role: 'client', full_name: 'Jana Horváthová', email: CLIENT_USER.email }],
-    clients: [client], exercises, training_plans: [plan], plan_workouts: workouts, workout_exercises: workouts.flatMap((w) => w.exercises),
+    clients: [client, { ...client, id: 'cl2', user_id: null, full_name: 'Zuzana Malá', email: null, allergies: [], intolerances: [], cooperation: 'personal' }], exercises, training_plans: [plan], plan_workouts: workouts, workout_exercises: workouts.flatMap((w) => w.exercises),
     workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
-    foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [], checkins: [], messages: [], package_usage: [], payments: [], client_notes: [], message_templates: [], comments: [],
+    foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
+    checkins: [], messages: [], package_usage: [{ id: 'pk1', client_id: 'cl1', kind: 'package', name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_from: addDays(TODAY, -30), valid_until: addDays(TODAY, 30), price_eur: 300, active: true }],
+    body_measurements: [], payments: [], client_notes: [], message_templates: [], comments: [],
   };
 }
 
@@ -71,9 +73,12 @@ await new Promise((res, rej) => {
 const browser = await chromium.launch();
 const results = [];
 async function scenario(name, user, viewport, fn, colorScheme = 'light') {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const ctx = await browser.newContext({ viewport, locale: 'sk-SK', timezoneId: 'Europe/Bratislava', colorScheme, ...(viewport.width < 500 ? { isMobile: true, hasTouch: true } : {}) });
   const mock = createMock(fixtures(), {
     shift_workouts: () => 2,
+    invite_info: () => [{ client_name: 'Zuzana Malá', client_email: 'zuzka@x.sk', trainer_name: 'Mario' }],
+    my_package_status: () => [{ name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_until: addDays(TODAY, 30), last_date: new Date().toISOString(), last_status: 'completed', next_date: null }],
   });
   await ctx.route('http://localhost:54321/**', mock.handle);
   if (user) await ctx.addInitScript(sessionScript(user));
@@ -194,6 +199,57 @@ await scenario('manifest a inštalovateľnosť', null, { width: 390, height: 844
   assert.ok(m.icons.some((i) => i.sizes === '512x512'));
   const sw = await page.request.get(`${BASE}/sw.js`);
   assert.equal(sw.status(), 200);
+});
+
+await scenario('kalendár: dochádzka jedným ťuknutím a nový klient podľa mena', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/kalendar`);
+  await page.getByText('Zuzana Malá').first().waitFor();
+  // force: Playwright pri posúvaní umiestni tlačidlo pod plávajúcu spodnú navigáciu (len artefakt testu)
+  await page.getByRole('button', { name: 'Prišiel', exact: true }).click({ force: true });
+  await page.getByText(/prišiel\/a – odpočítané/).waitFor();
+  const att = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'appointments');
+  assert.deepEqual(att.body, { status: 'completed', deducted: true });
+  await page.getByRole('button', { name: 'voľné' }).first().click();
+  await page.getByLabel('Klient').fill('Zuzka');
+  await page.getByText('+ Nový klient „Zuzka“').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Uložiť' }).click();
+  await page.waitForTimeout(400);
+  const newClient = mock.writes.find((w) => w.method === 'POST' && w.table === 'clients');
+  assert.equal(newClient.body.full_name, 'Zuzka');
+  const appt = mock.writes.find((w) => w.method === 'POST' && w.table === 'appointments');
+  assert.equal(appt.body[0].client_id, mock.tables.clients.find((c) => c.full_name === 'Zuzka').id);
+});
+
+await scenario('profil klienta: dnes prišla, váha', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/klienti/cl1`);
+  await page.getByText('z 10 zostáva').waitFor();
+  await page.getByRole('button', { name: '✓ Dnes prišiel/a' }).click();
+  await page.waitForTimeout(400);
+  const post = mock.writes.find((w) => w.method === 'POST' && w.table === 'appointments');
+  assert.equal(post.body.status, 'completed');
+  assert.equal(post.body.package_id, 'pk1');
+  await page.getByPlaceholder('napr. 72,4').fill('71,6');
+  await page.getByRole('button', { name: 'Zapísať', exact: true }).click();
+  await page.waitForTimeout(300);
+  const w = mock.writes.find((x) => x.method === 'POST' && x.table === 'body_measurements');
+  assert.equal(w.body.weight_kg, 71.6);
+});
+
+await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('z 10 tréningov zostáva').waitFor();
+  await page.getByText('✓ dnes – odcvičené').waitFor();
+});
+
+await scenario('pozývací odkaz pre klienta', null, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/pozvanka/tok_abcdefghijklmnopqrstuvwxyz`);
+  await page.getByText('Ahoj Zuzana').waitFor();
+  await page.getByLabel('Heslo').fill('tajneheslo1');
+  await page.getByRole('button', { name: 'Vytvoriť účet' }).click();
+  await page.getByText('Skontroluj e-mail').waitFor();
+  const su = mock.writes.find((w) => w.method === 'AUTH' && w.table.endsWith('/signup'));
+  assert.equal(su.body.email, 'zuzka@x.sk');
+  assert.equal(su.body.data.invite_token, 'tok_abcdefghijklmnopqrstuvwxyz');
 });
 
 await browser.close();

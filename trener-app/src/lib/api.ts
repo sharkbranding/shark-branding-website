@@ -108,15 +108,18 @@ export async function setPlanStatus(table: 'training_plans' | 'meal_plans', id: 
   must(await supabase.from(table).update({ status, published_at: status === 'published' ? new Date().toISOString() : null }).eq('id', id).select('id'));
 }
 
-/** Zavolá Netlify funkciu s prihlasovacím tokenom používateľa. */
-export async function callFunction<T>(name: string, body: unknown): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  const res = await fetch(`/.netlify/functions/${name}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token ?? ''}` },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || `Chyba servera (${res.status})`);
-  return json as T;
+/** Vytvorí (alebo vráti existujúci) pozývací odkaz pre klienta. */
+export async function ensureInviteLink(clientId: string, withIntake: boolean): Promise<string> {
+  const c = must(await supabase.from('clients').select('id, trainer_id, invite_token, user_id').eq('id', clientId).single()) as { id: string; trainer_id: string; invite_token: string | null; user_id: string | null };
+  let token = c.invite_token;
+  if (!token) {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    must(await supabase.from('clients').update({ invite_token: token, invited_at: new Date().toISOString() }).eq('id', clientId).select('id'));
+  }
+  if (withIntake) {
+    const existing = must(await supabase.from('intake_forms').select('status').eq('client_id', clientId).maybeSingle()) as { status: string } | null;
+    if (!existing) must(await supabase.from('intake_forms').insert({ trainer_id: c.trainer_id, client_id: clientId }).select('id'));
+  }
+  return `${location.origin}/pozvanka/${token}`;
 }

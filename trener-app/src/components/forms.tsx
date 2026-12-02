@@ -18,15 +18,77 @@ function useClientPackages(clientId: string | undefined) {
 }
 
 // ---------------------------------------------------------------------------
+// Výber klienta s možnosťou rýchlo založiť nového (stačí meno)
+// ---------------------------------------------------------------------------
+export type ClientChoice = { id: string } | { newName: string } | null;
+
+export function ClientCombo({ clients, value, onChange, disabled, autoFocus }: {
+  clients: Client[]; value: ClientChoice; onChange: (v: ClientChoice) => void; disabled?: boolean; autoFocus?: boolean;
+}) {
+  const selected = value && 'id' in value ? clients.find((c) => c.id === value.id) : null;
+  const [text, setText] = useState(selected?.full_name ?? (value && 'newName' in value ? value.newName : ''));
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (selected) setText(selected.full_name); }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const needle = text.trim().toLowerCase();
+  const matches = clients.filter((c) => c.status !== 'archived' && (!needle || c.full_name.toLowerCase().includes(needle))).slice(0, 6);
+  const exact = clients.find((c) => c.full_name.trim().toLowerCase() === needle);
+  return (
+    <div style={{ position: 'relative' }}>
+      <Input value={text} disabled={disabled} autoFocus={autoFocus} placeholder="Meno klienta, napr. Janka" aria-label="Klient"
+        onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => { setText(e.target.value); setOpen(true); const t = e.target.value.trim(); const ex = clients.find((c) => c.full_name.trim().toLowerCase() === t.toLowerCase()); onChange(ex ? { id: ex.id } : t ? { newName: t } : null); }} />
+      {open && !disabled && (matches.length > 0 || (needle && !exact)) && (
+        <div className="card" style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, zIndex: 10, padding: 6 }}>
+          {matches.map((c) => (
+            <button key={c.id} type="button" className="list-item" style={{ width: '100%', background: 'none', border: 0, font: 'inherit', cursor: 'pointer', padding: '8px 10px', borderRadius: 12 }}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { setText(c.full_name); onChange({ id: c.id }); setOpen(false); }}>
+              <span className="grow" style={{ textAlign: 'left' }}><b>{c.full_name}</b></span>
+            </button>
+          ))}
+          {needle && !exact && (
+            <button type="button" className="list-item" style={{ width: '100%', background: 'none', border: 0, font: 'inherit', cursor: 'pointer', padding: '8px 10px', color: 'var(--accent-text)', fontWeight: 700 }}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange({ newName: text.trim() }); setOpen(false); }}>
+              + Nový klient „{text.trim()}“
+            </button>
+          )}
+        </div>
+      )}
+      {value && 'newName' in value && <div className="small" style={{ marginTop: 4, color: 'var(--accent-text)', fontWeight: 600 }}>Uložením sa založí nový klient „{value.newName}“.</div>}
+    </div>
+  );
+}
+
+/** Založí klienta iba s menom (zvyšok sa doplní neskôr v profile). */
+export async function createQuickClient(trainerId: string, name: string): Promise<string> {
+  const r = must(await supabase.from('clients').insert({ trainer_id: trainerId, full_name: name, cooperation: 'personal', mod_nutrition: false, mod_checkins: false })
+    .select('id').single()) as { id: string };
+  return r.id;
+}
+
+/** platný balík klienta k dátumu */
+export async function findPackage(clientId: string, date: string): Promise<string | null> {
+  const { data } = await supabase.from('package_usage').select('*').eq('client_id', clientId).eq('active', true).eq('kind', 'package');
+  const list = (data ?? []) as PackageUsage[];
+  const ok = list.find((p) => p.valid_from <= date && (!p.valid_until || p.valid_until >= date) && (p.sessions_left ?? 1) > 0)
+    ?? list.find((p) => p.valid_from <= date && (!p.valid_until || p.valid_until >= date));
+  return ok?.id ?? null;
+}
+
+/** Rýchla zmena stavu termínu (prišiel / neprišiel / späť). */
+export async function setAttendance(appt: Pick<Appointment, 'id'>, status: AppointmentStatus, deducted = false) {
+  must(await supabase.from('appointments').update({ status, deducted: status === 'completed' ? true : deducted }).eq('id', appt.id).select('id'));
+}
+
+// ---------------------------------------------------------------------------
 // Termín
 // ---------------------------------------------------------------------------
-export function AppointmentModal({ open, onClose, onSaved, appointment, clients, defaultClientId, defaultDate }: {
+export function AppointmentModal({ open, onClose, onSaved, appointment, clients, defaultClientId, defaultDate, defaultTime }: {
   open: boolean; onClose: () => void; onSaved: () => void; appointment?: Appointment | null; clients: Client[];
-  defaultClientId?: string; defaultDate?: string;
+  defaultClientId?: string; defaultDate?: string; defaultTime?: string;
 }) {
   const { session } = useAuth();
   const editing = Boolean(appointment);
-  const [clientId, setClientId] = useState('');
+  const [client, setClient] = useState<ClientChoice>(null);
   const [kind, setKind] = useState<Appointment['kind']>('personal');
   const [date, setDate] = useState(today());
   const [time, setTime] = useState('17:00');
@@ -36,24 +98,26 @@ export function AppointmentModal({ open, onClose, onSaved, appointment, clients,
   const [packageId, setPackageId] = useState('');
   const [status, setStatus] = useState<AppointmentStatus>('scheduled');
   const [deducted, setDeducted] = useState(false);
+  const [repeat, setRepeat] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const { busy, run } = useAction();
+  const clientId = client && 'id' in client ? client.id : '';
   const packages = useClientPackages(clientId || undefined).filter((p) => p.kind === 'package');
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
+    setError(null); setRepeat(0);
     if (appointment) {
       const d = new Date(appointment.starts_at);
-      setClientId(appointment.client_id); setKind(appointment.kind); setDate(toISO(d));
+      setClient({ id: appointment.client_id }); setKind(appointment.kind); setDate(toISO(d));
       setTime(d.toTimeString().slice(0, 5)); setDuration(String(appointment.duration_min));
       setLocation(appointment.location ?? ''); setNote(appointment.note ?? ''); setPackageId(appointment.package_id ?? '');
       setStatus(appointment.status); setDeducted(appointment.deducted);
     } else {
-      setClientId(defaultClientId ?? ''); setKind('personal'); setDate(defaultDate ?? today()); setTime('17:00');
+      setClient(defaultClientId ? { id: defaultClientId } : null); setKind('personal'); setDate(defaultDate ?? today()); setTime(defaultTime ?? '17:00');
       setDuration('60'); setLocation(''); setNote(''); setPackageId(''); setStatus('scheduled'); setDeducted(false);
     }
-  }, [open, appointment, defaultClientId, defaultDate]);
+  }, [open, appointment, defaultClientId, defaultDate, defaultTime]);
 
   // nový termín: predvyplň platný balík
   useEffect(() => {
@@ -62,27 +126,32 @@ export function AppointmentModal({ open, onClose, onSaved, appointment, clients,
     if (valid) setPackageId(valid.id);
   }, [packages, editing, kind, date, packageId]);
 
-  async function save() {
-    if (!clientId) { setError('Vyberte klienta.'); return; }
+  async function save(overrideStatus?: AppointmentStatus) {
+    if (!client) { setError('Napíš meno klienta.'); return; }
+    let st = overrideStatus ?? status;
     const startsAt = combineLocal(date, time);
-    let st = status;
-    if (editing && appointment && startsAt !== new Date(appointment.starts_at).toISOString() && status === 'scheduled') st = 'rescheduled';
-    const row = {
-      trainer_id: session!.user.id, client_id: clientId, kind, starts_at: startsAt, duration_min: Number(duration) || 60,
-      location: location || null, note: note || null, package_id: packageId || null, status: st,
-      deducted: st === 'cancelled' || st === 'no_show' ? deducted : st === 'completed',
-    };
+    if (!overrideStatus && editing && appointment && startsAt !== new Date(appointment.starts_at).toISOString() && status === 'scheduled') st = 'rescheduled';
     const ok = await run(async () => {
-      if (editing) must(await supabase.from('appointments').update(row).eq('id', appointment!.id).select('id'));
-      else must(await supabase.from('appointments').insert(row).select('id'));
+      const cid = 'id' in client ? client.id : await createQuickClient(session!.user.id, client.newName);
+      const row = {
+        trainer_id: session!.user.id, client_id: cid, kind, starts_at: startsAt, duration_min: Number(duration) || 60,
+        location: location || null, note: note || null, package_id: packageId || null, status: st,
+        deducted: st === 'cancelled' || st === 'no_show' ? deducted : st === 'completed',
+      };
+      if (editing) { must(await supabase.from('appointments').update(row).eq('id', appointment!.id).select('id')); return true; }
+      const rows = [row];
+      for (let i = 1; i <= repeat; i++) {
+        const d = new Date(startsAt); d.setDate(d.getDate() + 7 * i);
+        rows.push({ ...row, starts_at: d.toISOString(), status: 'scheduled', deducted: false });
+      }
+      must(await supabase.from('appointments').insert(rows).select('id'));
       return true;
-    }, 'Termín uložený');
+    }, overrideStatus === 'completed' ? 'Prišiel – odpočítané z balíka' : overrideStatus === 'no_show' ? 'Zapísané: neprišiel' : repeat ? `Uložené ${repeat + 1} termínov` : 'Termín uložený');
     if (ok) { onSaved(); onClose(); }
   }
 
   async function remind() {
-    const c = clients.find((x) => x.id === clientId);
-    if (!c) return;
+    if (!clientId) return;
     await run(async () => {
       must(await supabase.from('messages').insert({
         trainer_id: session!.user.id, client_id: clientId, kind: 'reminder', reminder_type: 'appointment',
@@ -99,54 +168,68 @@ export function AppointmentModal({ open, onClose, onSaved, appointment, clients,
 
   const selectedPkg = packages.find((p) => p.id === packageId);
   return (
-    <Modal open={open} onClose={onClose} title={editing ? 'Upraviť termín' : 'Nový termín'}
+    <Modal open={open} onClose={onClose} title={editing ? 'Termín' : 'Zapísať do kalendára'}
       footer={<>
-        {editing && <Button variant="danger" onClick={remove}>Vymazať</Button>}
-        {editing && <Button icon="bell" onClick={remind}>Pripomenúť klientovi</Button>}
-        <Button onClick={onClose}>Zrušiť</Button>
-        <Button variant="primary" onClick={save} busy={busy}>Uložiť</Button>
+        {editing && <Button variant="danger" icon="trash" onClick={remove} aria-label="Vymazať" />}
+        {editing && clientId && <Button icon="bell" onClick={remind}>Pripomenúť</Button>}
+        <Button variant="primary" onClick={() => save()} busy={busy}>Uložiť</Button>
       </>}>
-      <div className="form-grid">
+      <div className="stack">
         <ErrorBox error={error} />
-        <Field label="Klient" className="span-all">
-          <Select value={clientId} onChange={(e) => { setClientId(e.target.value); setPackageId(''); }} disabled={editing}>
-            <option value="">— vyberte —</option>
-            {clients.filter((c) => c.status !== 'archived' || c.id === clientId).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
-          </Select>
-        </Field>
-        <Field label="Typ">
-          <Select value={kind} onChange={(e) => setKind(e.target.value as Appointment['kind'])}>
-            {Object.entries(APPT_KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </Select>
-        </Field>
-        <Field label="Dátum"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="Čas"><Input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
-        <Field label="Trvanie (min)"><Input type="number" min={15} step={15} value={duration} onChange={(e) => setDuration(e.target.value)} /></Field>
-        <Field label="Miesto / odkaz"><Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Gym, Google Meet…" /></Field>
-        <Field label="Balík tréningov" hint={selectedPkg?.sessions_total ? `Zostáva ${selectedPkg.sessions_left} z ${selectedPkg.sessions_total}` : undefined}>
-          <Select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
-            <option value="">— bez balíka —</option>
-            {packages.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sessions_left}/{p.sessions_total})</option>)}
-          </Select>
-        </Field>
         {editing && (
-          <Field label="Stav" className="span-all">
-            <div className="row">
+          <div className="grid-2" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-md" style={{ background: status === 'completed' ? 'var(--green)' : 'var(--green-50)', color: status === 'completed' ? '#fff' : 'var(--green)', minHeight: 56 }}
+              onClick={() => save('completed')}>✓ Prišiel/a</button>
+            <button type="button" className="btn btn-md" style={{ background: status === 'no_show' ? 'var(--red)' : 'var(--red-50)', color: status === 'no_show' ? '#fff' : 'var(--red)', minHeight: 56 }}
+              onClick={() => save('no_show')}>✗ Neprišiel/a</button>
+          </div>
+        )}
+        <Field label="Klient"><ClientCombo clients={clients} value={client} onChange={(v) => { setClient(v); setPackageId(''); }} disabled={editing} autoFocus={!editing && !defaultClientId} /></Field>
+        <div className="form-grid">
+          <Field label="Dátum"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Čas"><Input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+          <Field label="Trvanie"><Select value={duration} onChange={(e) => setDuration(e.target.value)}>
+            {['30', '45', '60', '75', '90', '120'].map((m) => <option key={m} value={m}>{m} min</option>)}</Select></Field>
+          <Field label="Typ">
+            <Select value={kind} onChange={(e) => setKind(e.target.value as Appointment['kind'])}>
+              {Object.entries(APPT_KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </Field>
+          {!editing && (
+            <Field label="Opakovať">
+              <Select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))}>
+                <option value={0}>Neopakovať</option>
+                <option value={3}>každý týždeň · 4×</option>
+                <option value={7}>každý týždeň · 8×</option>
+                <option value={11}>každý týždeň · 12×</option>
+              </Select>
+            </Field>
+          )}
+          {clientId && packages.length > 0 && (
+            <Field label="Balík" hint={selectedPkg?.sessions_total ? `Zostáva ${selectedPkg.sessions_left} z ${selectedPkg.sessions_total}` : undefined}>
+              <Select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+                <option value="">— bez balíka —</option>
+                {packages.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sessions_left}/{p.sessions_total})</option>)}
+              </Select>
+            </Field>
+          )}
+          <Field label="Miesto"><Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Gym, online…" /></Field>
+        </div>
+        {editing && (
+          <Field label="Stav">
+            <div className="chips">
               {(Object.keys(APPT_STATUS_LABEL) as AppointmentStatus[]).map((s) => (
-                <button type="button" key={s} className={`btn btn-sm ${status === s ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => { setStatus(s); if (s === 'no_show') setDeducted(true); if (s === 'cancelled') setDeducted(false); }}>{APPT_STATUS_LABEL[s]}</button>
+                <button type="button" key={s} className={`chip ${status === s ? 'active' : ''}`}
+                  onClick={() => { setStatus(s); if (s === 'no_show' || s === 'cancelled') setDeducted(false); }}>{APPT_STATUS_LABEL[s]}</button>
               ))}
             </div>
           </Field>
         )}
         {editing && packageId && (status === 'cancelled' || status === 'no_show') && (
-          <div className="span-all warn-box">
-            <Checkbox checked={deducted} onChange={setDeducted} label="Odpočítať tréning z balíka" />
-          </div>
+          <div className="warn-box"><Checkbox checked={deducted} onChange={setDeducted} label="Aj tak odpočítať tréning z balíka" /></div>
         )}
-        {editing && packageId && status === 'completed' && <div className="span-all info-box">Absolvovaný termín sa odpočíta z balíka.</div>}
-        <Field label="Poznámka" className="span-all"><Textarea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        {editing && appointment && <p className="small muted span-all">Vytvorené pre termín {fmtDateTime(appointment.starts_at)}</p>}
+        <Field label="Poznámka"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        {editing && appointment && <p className="small muted">Pôvodne {fmtDateTime(appointment.starts_at)}</p>}
       </div>
     </Modal>
   );

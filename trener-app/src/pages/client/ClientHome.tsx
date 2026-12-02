@@ -5,19 +5,45 @@ import { supabase, must } from '../../lib/supabase';
 import { fetchFoods, fetchMealPlanFull } from '../../lib/api';
 import { useLoad } from '../../lib/hooks';
 import { checkinState } from '../../lib/checkins';
-import { fmtDate, fmtDateTime, today } from '../../lib/dates';
+import { fmtDate, fmtDateTime, isoOfTs, relDay, today } from '../../lib/dates';
 import { APPT_KIND_LABEL, REMINDER_LABEL } from '../../lib/labels';
 import { fmtMacros, mealNutrition } from '../../lib/nutrition';
 import type { Appointment, Checkin, IntakeForm, Message, PlanWorkout, WorkoutExercise } from '../../lib/types';
 import { Badge, Card, Empty, Icon, LinkButton, Spinner } from '../../components/ui';
 import { dayForDate } from '../../components/ClientViews';
 
+interface PackageStatus { name: string; sessions_total: number; sessions_used: number; sessions_left: number; valid_until: string | null;
+  last_date: string | null; last_status: 'completed' | 'no_show' | null; next_date: string | null }
+
+function PackageCard({ p }: { p: PackageStatus }) {
+  const low = p.sessions_left <= 2;
+  return (
+    <div className="card"><div className="card-body">
+      <div className="row-between">
+        <div>
+          <div className="small muted" style={{ fontWeight: 700 }}>TVOJ BALÍK</div>
+          <div style={{ fontSize: '2.4rem', fontWeight: 800, letterSpacing: '-.03em', lineHeight: 1.1, color: p.sessions_left <= 0 ? 'var(--red)' : low ? 'var(--amber)' : undefined }}>
+            {Math.max(0, p.sessions_left)} <span style={{ fontSize: '1rem', color: 'var(--muted)', fontWeight: 600 }}>z {p.sessions_total} tréningov zostáva</span></div>
+        </div>
+      </div>
+      <div className="progress" style={{ height: 10 }}><span style={{ width: `${Math.min(100, (p.sessions_used / (p.sessions_total || 1)) * 100)}%` }} /></div>
+      <div className="row small" style={{ marginTop: 10, gap: 14 }}>
+        {p.last_date && <span style={{ fontWeight: 700, color: p.last_status === 'completed' ? 'var(--green)' : 'var(--red)' }}>
+          {p.last_status === 'completed' ? '✓' : '✗'} {relDay(isoOfTs(p.last_date))}{p.last_status === 'completed' ? ' – odcvičené' : ' – neúčasť'}</span>}
+        {p.next_date && <span className="muted">Ďalší: {fmtDateTime(p.next_date)}</span>}
+        {p.valid_until && <span className="muted">platí do {fmtDate(p.valid_until)}</span>}
+      </div>
+      {p.sessions_left <= 0 && <div className="warn-box" style={{ marginTop: 10 }}>Balík je vyčerpaný – dohodni si s trénerom nový.</div>}
+    </div></div>
+  );
+}
+
 export default function ClientHome() {
   const { client, session } = useAuth();
   const c = client!;
   const t = today();
   const { data } = useLoad(async () => {
-    const [workouts, appts, checkins, intake, reminders, unread, mealPlans] = await Promise.all([
+    const [workouts, appts, checkins, intake, reminders, unread, mealPlans, pkg] = await Promise.all([
       c.mod_training ? supabase.from('plan_workouts').select('*, exercises:workout_exercises(id, exercise:exercises!workout_exercises_exercise_id_fkey(name))').eq('scheduled_date', t).then(must) : [],
       c.mod_calendar ? supabase.from('appointments').select('*').gte('starts_at', new Date().toISOString()).in('status', ['scheduled', 'rescheduled']).order('starts_at').limit(1).then(must) : [],
       c.mod_checkins ? supabase.from('checkins').select('*').order('period_date', { ascending: false }).limit(10).then(must) : [],
@@ -25,12 +51,13 @@ export default function ClientHome() {
       supabase.from('messages').select('*').eq('kind', 'reminder').is('read_at', null).order('created_at', { ascending: false }).then(must),
       c.mod_messages ? supabase.from('messages').select('id', { count: 'exact', head: true }).is('read_at', null).neq('sender_id', session!.user.id).then((r) => r.count ?? 0) : 0,
       c.mod_nutrition ? supabase.from('meal_plans').select('id').eq('status', 'published').order('published_at', { ascending: false }).limit(1).then(must) : [],
+      supabase.rpc('my_package_status').then((r) => ((r.data ?? []) as PackageStatus[])[0] ?? null),
     ]);
     const ws = workouts as (PlanWorkout & { exercises: Pick<WorkoutExercise, 'id' | 'exercise'>[] })[];
     const logs = ws.length ? must(await supabase.from('workout_logs').select('workout_id, completed').in('workout_id', ws.map((w) => w.id))) as { workout_id: string; completed: boolean }[] : [];
     const mp = (mealPlans as { id: string }[])[0];
     const meal = mp ? { full: await fetchMealPlanFull(mp.id), foods: await fetchFoods() } : null;
-    return { workouts: ws, logs, appt: (appts as Appointment[])[0], checkins: checkins as Checkin[], intake: intake as IntakeForm | null, reminders: reminders as Message[], unread: unread as number, meal };
+    return { pkg: pkg as PackageStatus | null, workouts: ws, logs, appt: (appts as Appointment[])[0], checkins: checkins as Checkin[], intake: intake as IntakeForm | null, reminders: reminders as Message[], unread: unread as number, meal };
   }, [c.id]);
   const foods = useMemo(() => new Map((data?.meal?.foods ?? []).map((f) => [f.id, f])), [data?.meal]);
   if (!data) return <Spinner />;
@@ -54,6 +81,8 @@ export default function ClientHome() {
           );
         }) : <h2 style={{ color: '#fff', marginTop: 6 }}>{c.mod_training ? 'Dnes máš voľno 🙂' : 'Pekný deň!'}</h2>}
       </div>
+
+      {data.pkg && <PackageCard p={data.pkg} />}
 
       {data.intake?.status === 'sent' && (
         <Card><div className="row-between"><div><b>Vstupný dotazník</b><div className="small muted">Pomôže trénerovi pripraviť plán na mieru.</div></div><LinkButton to="/k/dotaznik" variant="primary">Vyplniť</LinkButton></div></Card>
