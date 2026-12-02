@@ -279,6 +279,39 @@ await scenario('štítok Netlify neprekrýva tlačidlá', TRAINER, { width: 390,
   assert.ok(await free(page.locator('.bottom-nav').getByRole('button', { name: 'Viac' })), 'menu je pod štítkom');
 });
 
+async function wideElements(page) {
+  return page.evaluate(() => {
+    const W = document.documentElement.clientWidth;
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.right > W + 1 || r.left < -1)) {
+        // prvky vo vnútri vodorovne posúvateľných pásov sú v poriadku
+        let p = el.parentElement, scroller = false;
+        while (p) { const ox = getComputedStyle(p).overflowX; if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') { scroller = p !== document.body && p !== document.documentElement; if (scroller) break; } p = p.parentElement; }
+        if (!scroller) out.push(`${el.tagName}.${el.className}`.slice(0, 80) + ` [${Math.round(r.left)}–${Math.round(r.right)}]`);
+      }
+    }
+    return { scrollW: document.documentElement.scrollWidth, W, out: out.slice(0, 8) };
+  });
+}
+
+for (const [who, user, paths] of [
+  ['tréner', TRAINER, ['/t', '/t/klienti', '/t/klienti/cl1', '/t/klienti/cl1/treningy', '/t/klienti/cl1/platby', '/t/kalendar', '/t/spravy', '/t/platby', '/t/kniznica', '/t/nastavenia', '/t/plan/p1', '/t/jedalnicek/mp1']],
+  ['klient', CLIENT_USER, ['/k', '/k/trening', '/k/trening/w-today', '/k/jedalnicek', '/k/pokrok', '/k/checkin', '/k/spravy']],
+]) {
+  await scenario(`mobil bez vodorovného posúvania – ${who}`, user, { width: 390, height: 844 }, async (page) => {
+    const bad = [];
+    for (const path of paths) {
+      await page.goto(`${BASE}${path}`);
+      await page.waitForTimeout(700);
+      const r = await wideElements(page);
+      if (r.scrollW > r.W || r.out.length) bad.push(`${path}: šírka ${r.scrollW}/${r.W} ${r.out.join(', ')}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+}
+
 await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/k`);
   await page.getByText('z 10 tréningov zostáva').waitFor();
