@@ -7,6 +7,7 @@ import { addDays, DAY_LONG, DAY_SHORT, fmtDate, today, weekdayOf } from '../../l
 import { parseNum } from '../../lib/format';
 import { GROUP_LABEL, MUSCLE_GROUPS, PLAN_STATUS_LABEL } from '../../lib/labels';
 import { currentPlanWeek, groupExercises, planEndDate } from '../../lib/training';
+import { addReps, roundLoad } from '../../lib/calories';
 import type { Client, Exercise, IntakeForm, PlanWorkout, WorkoutExercise, WorkoutLog } from '../../lib/types';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
 import { IntakeAnswers } from './client/OverviewTab';
@@ -35,6 +36,7 @@ export default function PlanBuilder() {
   const [shift, setShift] = useState<{ scope: 'workout' | 'week' | 'from'; workout?: WorkoutFull } | null>(null);
   const [copyEx, setCopyEx] = useState<WorkoutExercise | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
   const { busy, run } = useAction();
 
   const plan = data?.full.plan;
@@ -167,6 +169,7 @@ export default function PlanBuilder() {
           <div className="row" style={{ marginBottom: 12 }}>
             <Button size="sm" icon="plus" onClick={addWorkout}>Pridať tréningový deň</Button>
             <Button size="sm" icon="copy" onClick={() => setCopyWeekOpen(true)}>Kopírovať týždeň</Button>
+            <Button size="sm" icon="up" onClick={() => setProgressOpen(true)}>Progresia</Button>
             {!isTemplate && <Button size="sm" icon="move" onClick={() => setShift({ scope: 'week' })}>Presunúť týždeň</Button>}
             {curWeek && week > curWeek && <Badge tone="blue">Budúci týždeň</Badge>}
             {curWeek === week && <Badge tone="amber">Aktuálny týždeň</Badge>}
@@ -271,6 +274,30 @@ export default function PlanBuilder() {
           const { id: _i, exercise: _e, substitute: _s, ...rest } = src; void _i; void _e; void _s;
           await run(async () => { must(await supabase.from('workout_exercises').insert({ ...rest, trainer_id: plan.trainer_id, workout_id: targetId, position: Math.max(-1, ...target.exercises.map((x) => x.position)) + 1 }).select('id')); await reload(); }, 'Cvik skopírovaný');
           setCopyEx(null);
+        }} />
+      <ProgressionModal open={progressOpen} week={week} hasClient={!!client} onClose={() => setProgressOpen(false)}
+        onApply={async (o) => {
+          const targets = full.workouts.filter((w) => !logsByWorkout.has(w.id) && (o.scope === 'week' ? w.week === week : w.week >= week));
+          const updates: { id: string; patch: Partial<WorkoutExercise> }[] = [];
+          for (const w of targets) {
+            for (const e of w.exercises) {
+              const patch: Partial<WorkoutExercise> = {};
+              const base = o.fromLast ? (Math.max(0, ...(lastPerf.get(e.exercise_id)?.sets.map((x) => Number(x.load_kg ?? 0)) ?? [])) || (e.load_kg != null ? Number(e.load_kg) : null)) : (e.load_kg != null ? Number(e.load_kg) : null);
+              if (base != null && (o.addKg || o.pct || o.fromLast)) {
+                const nl = roundLoad(base * (1 + o.pct / 100) + o.addKg);
+                if (nl !== Number(e.load_kg)) patch.load_kg = nl;
+              }
+              if (o.addReps) { const nr = addReps(e.reps, o.addReps); if (nr !== e.reps) patch.reps = nr; }
+              if (o.addSets && e.sets) patch.sets = Math.max(1, e.sets + o.addSets);
+              if (Object.keys(patch).length) updates.push({ id: e.id, patch });
+            }
+          }
+          const ok = await run(async () => {
+            for (const u of updates) must(await supabase.from('workout_exercises').update(u.patch).eq('id', u.id).select('id'));
+            await reload();
+            return true;
+          }, `Upravené cviky: ${updates.length}`);
+          if (ok) setProgressOpen(false);
         }} />
       <PlanSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} plan={plan} client={client}
         onSave={async (p) => {
@@ -476,6 +503,42 @@ function PlanSettingsModal({ open, onClose, plan, client, onSave }: { open: bool
         <Field label="Tréningové dni" className="span-all">
           <div className="row">{DAY_SHORT.map((d, i) => <button type="button" key={d} className={`btn btn-sm ${days.includes(i) ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setDays((s) => s.includes(i) ? s.filter((x) => x !== i) : [...s, i])}>{d}</button>)}</div>
         </Field>
+      </div>
+    </Modal>
+  );
+}
+
+type ProgressOptions = { scope: 'week' | 'from'; addKg: number; pct: number; addReps: number; addSets: number; fromLast: boolean };
+
+function ProgressionModal({ open, week, hasClient, onClose, onApply }: { open: boolean; week: number; hasClient: boolean; onClose: () => void; onApply: (o: ProgressOptions) => void }) {
+  const [scope, setScope] = useState<'week' | 'from'>('week');
+  const [addKg, setAddKg] = useState('2,5');
+  const [pct, setPct] = useState('');
+  const [reps, setReps] = useState('');
+  const [sets, setSets] = useState('');
+  const [fromLast, setFromLast] = useState(false);
+  useEffect(() => { if (open) { setScope('week'); setAddKg('2,5'); setPct(''); setReps(''); setSets(''); setFromLast(false); } }, [open]);
+  return (
+    <Modal open={open} onClose={onClose} title="Progresia záťaže"
+      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={() => onApply({ scope, addKg: parseNum(addKg) ?? 0, pct: parseNum(pct) ?? 0, addReps: Math.round(parseNum(reps) ?? 0), addSets: Math.round(parseNum(sets) ?? 0), fromLast })}>Použiť</Button></>}>
+      <div className="stack">
+        <p className="small muted">Hromadne upraví váhy, opakovania alebo série. Odcvičené tréningy sa nemenia. Jednotlivé cviky môžeš potom doladiť ručne.</p>
+        <Field label="Kde">
+          <Select value={scope} onChange={(e) => setScope(e.target.value as 'week' | 'from')}>
+            <option value="week">Iba {week}. týždeň</option>
+            <option value="from">{week}. týždeň a všetky ďalšie</option>
+          </Select>
+        </Field>
+        {hasClient && (
+          <label className="check"><input type="checkbox" checked={fromLast} onChange={(e) => setFromLast(e.target.checked)} />
+            <span>Vychádzať z posledného výkonu klienta <span className="muted small">(najvyššia zapísaná váha pri cviku)</span></span></label>
+        )}
+        <div className="form-grid">
+          <Field label="Pridať k váhe (kg)" hint="napr. 2,5 alebo −5"><Input inputMode="decimal" value={addKg} onChange={(e) => setAddKg(e.target.value)} /></Field>
+          <Field label="Zmeniť váhu o (%)" hint="napr. 5"><Input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></Field>
+          <Field label="Pridať opakovania" hint="8–10 → 9–11"><Input inputMode="numeric" value={reps} onChange={(e) => setReps(e.target.value)} /></Field>
+          <Field label="Pridať série"><Input inputMode="numeric" value={sets} onChange={(e) => setSets(e.target.value)} /></Field>
+        </div>
       </div>
     </Modal>
   );

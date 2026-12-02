@@ -8,10 +8,11 @@ import { PLAN_STATUS_LABEL } from '../../../lib/labels';
 import type { Client, MealPlan } from '../../../lib/types';
 import { Badge, Button, Card, Empty, useAction } from '../../../components/ui';
 import { NewMealPlanModal } from '../../../components/planModals';
+import { CalorieCalculator } from '../../../components/CalorieCalculator';
 
 const MODE = { days: 'Jedlá po dňoch', targets: 'Denné ciele', both: 'Jedlá + ciele' } as const;
 
-export default function NutritionTab({ client }: { client: Client }) {
+export default function NutritionTab({ client, onChanged }: { client: Client; onChanged?: () => void }) {
   const nav = useNavigate();
   const { data, reload } = useLoad(async () => must(await supabase.from('meal_plans').select('*').eq('client_id', client.id).order('created_at', { ascending: false })) as MealPlan[], [client.id]);
   const [newOpen, setNewOpen] = useState(false);
@@ -26,6 +27,8 @@ export default function NutritionTab({ client }: { client: Client }) {
     if (id && !asTemplate) nav(`/t/jedalnicek/${id}`);
   }
   return (
+    <div className="stack">
+    <CalorieCalculator client={client} editable onSaved={() => { void reload(); onChanged?.(); }} />
     <Card title="Jedálničky" actions={<Button variant="primary" size="sm" icon="plus" onClick={() => setNewOpen(true)}>Nový jedálniček</Button>}>
       {!client.mod_nutrition && <div className="warn-box" style={{ marginBottom: 10 }}>Modul Jedálniček nie je klientovi sprístupnený (Nastavenia klienta).</div>}
       {!data ? null : data.length === 0 ? <Empty>Klient zatiaľ nemá jedálniček.</Empty> : (
@@ -46,5 +49,6 @@ export default function NutritionTab({ client }: { client: Client }) {
       )}
       <NewMealPlanModal open={newOpen} onClose={() => setNewOpen(false)} clients={[client]} defaultClientId={client.id} />
     </Card>
+    </div>
   );
 }

@@ -59,6 +59,7 @@ function fixtures() {
     workout_logs: [], set_logs: [{ id: 's-old', log_id: 'l-old', exercise_id: 'e1', client_id: 'cl1', set_no: 1, reps: 8, load_kg: 57.5, workout_exercise_id: 'we-old', exercise_name: 'Drep', rpe: null, note: null, log: { id: 'l-old', performed_on: addDays(MONDAY, -7), comment: 'Ľahké' } }],
     foods, meal_plans: [mealPlan], meal_days: mealDays, intake_forms: [], trainer_settings: [], appointments: [{ id: 'a1', trainer_id: TRAINER.id, client_id: 'cl2', kind: 'personal', starts_at: new Date(Date.now() - 3600e3).toISOString(), duration_min: 60, status: 'scheduled', location: null, note: null, package_id: null, deducted: false }],
     checkins: [], messages: [], package_usage: [{ id: 'pk1', client_id: 'cl1', kind: 'package', name: 'Balík 10 tréningov', sessions_total: 10, sessions_used: 6, sessions_left: 4, valid_from: addDays(TODAY, -30), valid_until: addDays(TODAY, 30), price_eur: 300, active: true }],
+    calorie_burns: [],
     body_measurements: [
       { id: 'ib1', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -35), inbody: true, weight_kg: 74.0, skeletal_muscle_kg: 28.9, fat_mass_kg: 22.5, body_fat_pct: 30.4, visceral_fat_level: 8, bmr_kcal: 1420, inbody_score: 71, created_at: TODAY },
       { id: 'ib2', trainer_id: TRAINER.id, client_id: 'cl1', measured_on: addDays(TODAY, -5), inbody: true, weight_kg: 72.4, skeletal_muscle_kg: 29.6, fat_mass_kg: 20.3, body_fat_pct: 28.0, visceral_fat_level: 7, bmr_kcal: 1445, inbody_score: 75, created_at: TODAY },
@@ -176,6 +177,7 @@ await scenario('klient na mobile zapíše tréning', CLIENT_USER, { width: 390, 
   await page.getByLabel('Drep s veľkou činkou séria 1 kg').fill('62,5');
   await page.getByLabel('Drep s veľkou činkou séria 2 opakovania').fill('7');
   await page.getByPlaceholder('Ako sa ti cvičilo').fill('Super tréning');
+  await page.getByLabel('Spálené kalórie').fill('430');
   await page.getByRole('button', { name: 'Označiť ako splnený' }).click();
   await page.waitForURL(`${BASE}/k/trening`);
   const log = mock.writes.find((w) => w.method === 'POST' && w.table === 'workout_logs');
@@ -184,6 +186,9 @@ await scenario('klient na mobile zapíše tréning', CLIENT_USER, { width: 390, 
   assert.equal(log.body.comment, 'Super tréning');
   const sets = mock.writes.find((w) => w.method === 'POST' && w.table === 'set_logs').body;
   assert.deepEqual(sets.map((s) => [s.set_no, s.reps, s.load_kg]), [[1, 8, 62.5], [2, 7, 60]]);
+  const burn = mock.writes.find((w) => w.method === 'POST' && w.table === 'calorie_burns');
+  assert.equal(burn.body.kcal, 430);
+  assert.equal(burn.body.workout_log_id, log.body.id ?? mock.tables.workout_logs[0].id);
 });
 
 await scenario('klient nevidí zónu trénera', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
@@ -330,6 +335,44 @@ for (const [who, user, paths] of [
     assert.deepEqual(bad, []);
   });
 }
+
+await scenario('progresia: +2,5 kg na budúci týždeň', TRAINER, { width: 1400, height: 1000 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/plan/p1`);
+  await page.getByRole('button', { name: /3\. týždeň/ }).click();
+  await page.getByRole('button', { name: 'Progresia' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Použiť' }).click();
+  await page.getByText('Upravené cviky: 2').waitFor();
+  const p = mock.writes.filter((w) => w.method === 'PATCH' && w.table === 'workout_exercises');
+  assert.deepEqual(p.map((x) => [x.filters.id, x.body.load_kg]).sort(), [['eq.we2', 65], ['eq.we3', 52.5]]);
+});
+
+await scenario('kalkulačka kalórií a vlastné kalórie trénera', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/klienti/cl1/jedalnicek`);
+  await page.getByText('Kalkulačka kalórií').waitFor();
+  await page.getByLabel('Pohlavie').selectOption('f');
+  await page.getByLabel('Dátum narodenia').fill('1994-05-10');
+  await page.getByText('Denný výdaj').waitFor();          // výška 168 a váha 72,4 z posledného merania
+  await page.getByText('BMI').first().waitFor();
+  await page.getByLabel('Vlastné kalórie (prepíše výpočet)').fill('1650');
+  await page.getByText('nastavené trénerom').waitFor();
+  await page.getByRole('button', { name: 'Uložiť', exact: true }).click();
+  await page.waitForTimeout(300);
+  const u = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'clients');
+  assert.equal(u.body.kcal_override, 1650);
+  assert.equal(u.body.sex, 'f');
+});
+
+await scenario('klient zapíše spálené kalórie', CLIENT_USER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/k`);
+  await page.getByText('Spálené kalórie').first().waitFor();
+  await page.getByRole('button', { name: 'Zapísať' }).first().click();
+  await page.getByRole('dialog').getByLabel('Spálené kalórie').fill('512');
+  await page.getByRole('dialog').getByRole('button', { name: 'Uložiť' }).click();
+  await page.waitForTimeout(300);
+  const b = mock.writes.find((w) => w.method === 'POST' && w.table === 'calorie_burns');
+  assert.equal(b.body.kcal, 512);
+  assert.equal(b.body.client_id, 'cl1');
+});
 
 await scenario('klient vidí zostatok balíka', CLIENT_USER, { width: 390, height: 844 }, async (page) => {
   await page.goto(`${BASE}/k`);

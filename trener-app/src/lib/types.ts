@@ -23,6 +23,7 @@ export interface Client {
   mod_messages: boolean; mod_progress: boolean;
   checkin_weekday: number; checkin_every_weeks: number; checkin_start: string; checkin_metrics: string[];
   checkin_questions: CheckinQuestion[]; invited_at: string | null; invite_token?: string | null; created_at: string;
+  sex?: 'f' | 'm' | null; activity_level?: number | null; nutrition_goal?: 'lose' | 'maintain' | 'gain' | null; kcal_override?: number | null;
 }
 
 export interface ClientNote { id: string; client_id: string; checkin_id: string | null; body: string; pinned: boolean; created_at: string }
@@ -139,4 +140,9 @@ export interface BodyMeasurement {
   protein_kg?: number | null; minerals_kg?: number | null; visceral_fat_level?: number | null; bmr_kcal?: number | null;
   inbody_score?: number | null; whr?: number | null; ecw_tbw?: number | null;
   seg_lean?: Record<string, number | null> | null; seg_fat?: Record<string, number | null> | null; photo_path?: string | null;
+}
+
+export interface CalorieBurn {
+  id: string; trainer_id: string; client_id: string; performed_on: string; kcal: number; minutes: number | null;
+  activity: string | null; workout_log_id: string | null; created_at: string;
 }

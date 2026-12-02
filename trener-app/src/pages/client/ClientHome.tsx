@@ -11,6 +11,7 @@ import { fmtMacros, mealNutrition } from '../../lib/nutrition';
 import type { Appointment, Checkin, IntakeForm, Message, PlanWorkout, WorkoutExercise } from '../../lib/types';
 import { Badge, Card, Empty, Icon, LinkButton, Spinner } from '../../components/ui';
 import { dayForDate } from '../../components/ClientViews';
+import { CalorieBurnCard } from '../../components/CalorieBurn';
 
 interface PackageStatus { name: string; sessions_total: number; sessions_used: number; sessions_left: number; valid_until: string | null;
   last_date: string | null; last_status: 'completed' | 'no_show' | null; next_date: string | null }
@@ -88,6 +89,8 @@ export default function ClientHome() {
       </div>
 
       {data.pkg && <PackageCard p={data.pkg} />}
+
+      <CalorieBurnCard client={c} compact />
 
       {data.intake?.status === 'sent' && (
         <Card><div className="row-between"><div><b>Vstupný dotazník</b><div className="small muted">Pomôže trénerovi pripraviť plán na mieru.</div></div><LinkButton to="/k/dotaznik" variant="primary">Vyplniť</LinkButton></div></Card>

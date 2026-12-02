@@ -7,7 +7,7 @@ import { useLoad } from '../../lib/hooks';
 import { fmtDate } from '../../lib/dates';
 import { parseNum } from '../../lib/format';
 import type { SetLog, WorkoutExercise, WorkoutLog } from '../../lib/types';
-import { Button, Card, ErrorBox, Field, Icon, LinkButton, Spinner, Textarea, useAction } from '../../components/ui';
+import { Button, Card, ErrorBox, Field, Icon, Input, LinkButton, Spinner, Textarea, useAction } from '../../components/ui';
 import { ExerciseBlocks, ExerciseInfo } from '../../components/ClientViews';
 import { Comments } from '../../components/Comments';
 
@@ -28,12 +28,14 @@ export default function ClientWorkout() {
     const w = await fetchWorkout(workoutId!);
     const log = must(await supabase.from('workout_logs').select('*, sets:set_logs(*)').eq('workout_id', workoutId!).maybeSingle()) as (WorkoutLog & { sets: SetLog[] }) | null;
     const last = await fetchLastPerformance(client!.id, w.exercises.map((e) => e.exercise_id), w.scheduled_date ?? undefined);
-    return { w, log, last };
+    const burn = log ? ((await supabase.from('calorie_burns').select('kcal').eq('workout_log_id', log.id).maybeSingle()).data as { kcal: number } | null) : null;
+    return { w, log, last, burn };
   }, [workoutId]);
   const [rows, setRows] = useState<Record<string, Row[]>>({});
   const [comment, setComment] = useState('');
   const [feeling, setFeeling] = useState<number | null>(null);
   const [video, setVideo] = useState<File | null>(null);
+  const [kcal, setKcal] = useState('');
   const { busy, run } = useAction();
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export default function ClientWorkout() {
     setRows(init);
     setComment(data.log?.comment ?? '');
     setFeeling(data.log?.feeling ?? null);
+    setKcal(data.burn ? String(data.burn.kcal) : '');
   }, [data]);
 
   if (error) return <ErrorBox error={error} />;
@@ -67,6 +70,13 @@ export default function ClientWorkout() {
         .map(({ r, i, e }) => ({ trainer_id: client!.trainer_id, client_id: client!.id, log_id: saved.id, workout_exercise_id: e.id, exercise_id: e.exercise_id,
           exercise_name: e.exercise?.name ?? null, set_no: i + 1, reps: parseNum(r.reps), load_kg: parseNum(r.load) }));
       if (sets.length) must(await supabase.from('set_logs').insert(sets).select('id'));
+      const k = parseNum(kcal);
+      if (k && k > 0) {
+        must(await supabase.from('calorie_burns').upsert({ trainer_id: client!.trainer_id, client_id: client!.id, workout_log_id: saved.id,
+          performed_on: payload.performed_on, kcal: Math.round(k), activity: w.name }, { onConflict: 'workout_log_id' }).select('id'));
+      } else if (data!.burn) {
+        must(await supabase.from('calorie_burns').delete().eq('workout_log_id', saved.id).select('id'));
+      }
       return true;
     }, completed ? 'Tréning označený ako splnený 💪' : 'Uložené');
     if (ok && completed) nav('/k/trening');
@@ -106,6 +116,7 @@ export default function ClientWorkout() {
       <Card title="Ako to išlo?">
         <div className="stack">
           <div className="row">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`scale-btn ${feeling === n ? 'active' : ''}`} style={{ width: 44 }} onClick={() => setFeeling(n)}>{['😫', '😕', '😐', '🙂', '💪'][n - 1]}</button>)}</div>
+          <Field label="Spálené kalórie (kcal)" hint="Voliteľné – z hodiniek alebo trenažéra. Sčítajú sa za celý mesiac."><Input inputMode="numeric" aria-label="Spálené kalórie" placeholder="napr. 420" value={kcal} onChange={(e) => setKcal(e.target.value)} /></Field>
           <Field label="Komentár pre trénera"><Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ako sa ti cvičilo, čo bolo ťažké…" /></Field>
           <Field label="Video techniky" hint={log?.video_path ? 'Video je už nahrané – novým súborom ho nahradíš.' : 'Uloží sa súkromne, uvidí ho iba tréner.'}>
             <input type="file" accept="video/*" capture="environment" onChange={(e) => setVideo(e.target.files?.[0] ?? null)} />

@@ -56,7 +56,7 @@ async function expectDenied(p: Promise<unknown>) {
 }
 
 const CLIENT_TABLES = ['client_notes', 'intake_forms', 'training_plans', 'workout_logs', 'set_logs', 'meal_plans',
-  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments', 'body_measurements'];
+  'checkins', 'checkin_photos', 'messages', 'comments', 'packages', 'appointments', 'payments', 'body_measurements', 'calorie_burns'];
 
 beforeAll(async () => {
   await db.connect();
@@ -73,6 +73,7 @@ beforeAll(async () => {
   ids.lucia = (await db.query(`select id from clients where full_name = 'Lucia Bieliková' and trainer_id = $1`, [ids.trainer])).rows[0].id;
   ids.martin = (await db.query(`select id from clients where full_name = 'Martin Kováč'`)).rows[0].id;
   await db.query(`insert into body_measurements (trainer_id, client_id, weight_kg) values ($1, $2, 80), ($1, $3, 70), ($4, $5, 60)`, [ids.trainer, ids.peter, ids.jana, ids.trainer2, ids.eva]);
+  await db.query(`insert into calorie_burns (trainer_id, client_id, kcal) values ($1, $2, 400), ($1, $3, 350), ($4, $5, 500)`, [ids.trainer, ids.peter, ids.jana, ids.trainer2, ids.eva]);
 });
 
 afterAll(async () => { await db.end(); });
@@ -434,5 +435,27 @@ describe('InBody', () => {
       expect(u.rowCount).toBe(0);
       await expectDenied(q(`insert into body_measurements (trainer_id, client_id, inbody, weight_kg) values ($1, $2, true, 50)`, [ids.trainer, ids.jana]));
     });
+  });
+});
+
+describe('kalórie', () => {
+  it('klient zapisuje spálené kalórie iba sebe; nastavenie kalórií mení iba tréner', async () => {
+    await as(ids.janaUser, async (q) => {
+      const r = await q(`insert into calorie_burns (trainer_id, client_id, kcal, activity) values ($1, $2, 420, 'Beh') returning kcal`, [ids.trainer, ids.jana]);
+      expect(r.rows[0].kcal).toBe(420);
+    });
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into calorie_burns (trainer_id, client_id, kcal) values ($1, $2, 420)`, [ids.trainer, ids.peter]));
+    });
+    const peterLog = (await db.query(`select id from workout_logs where client_id = $1 limit 1`, [ids.peter])).rows[0].id;
+    await as(ids.janaUser, async (q) => {
+      await expectDenied(q(`insert into calorie_burns (trainer_id, client_id, kcal, workout_log_id) values ($1, $2, 300, $3)`, [ids.trainer, ids.jana, peterLog]));
+    });
+    await as(ids.janaUser, async (q) => {
+      expect((await q(`update clients set kcal_override = 3000`)).rowCount).toBe(0);
+    });
+    await asCommit(ids.trainer, (q) => q(`update clients set sex = 'f', activity_level = 1.55, nutrition_goal = 'lose', kcal_override = 1650 where id = $1`, [ids.jana]));
+    const c = await as(ids.janaUser, (q) => q(`select sex, nutrition_goal, kcal_override from clients`));
+    expect(c.rows[0]).toEqual({ sex: 'f', nutrition_goal: 'lose', kcal_override: 1650 });
   });
 });
