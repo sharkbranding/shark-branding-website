@@ -619,3 +619,8 @@ a.dash-kpi:hover { border-color: var(--border-strong); }
 .input-unit .input { padding-right: 46px; }
 .input-unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: .8rem; color: var(--muted); pointer-events: none; }
 .intake-body { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+
+/* InBody – nahratie výpisu a automatické vyplnenie */
+.inbody-scan { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--radius-sm); border: 1.5px dashed var(--border-strong, var(--border)); background: var(--surface-2, var(--surface)); }
+.ok-box { border-radius: var(--radius-sm); padding: 10px 12px; background: var(--green-50); color: var(--green); border: 1px solid color-mix(in srgb, var(--green) 20%, transparent); font-weight: 500; }
+.spinner-inline { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--text); animation: spin .8s linear infinite; }

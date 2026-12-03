@@ -93,7 +93,7 @@ async function wideElements(page) {
   });
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.OCR && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' }, args: ['--ignore-certificate-errors'] } : {});
 const results = [];
 async function scenario(name, user, viewport, fn, colorScheme = 'light', patch = null) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
@@ -303,6 +303,35 @@ await scenario('InBody: tréner zapíše meranie', TRAINER, { width: 390, height
   assert.equal(w.body.inbody, true);
   assert.equal(w.body.skeletal_muscle_kg, 30.1);
   assert.equal(w.body.body_fat_pct, 27.2); // dopočítané 19,5 / 71,8
+});
+
+await scenario('InBody: z PDF sa hodnoty vyplnia samé', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/klienti/cl1`);
+  await page.getByRole('button', { name: 'Nové meranie' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Vybrať fotku alebo PDF').setInputFiles(new URL('./fixtures/inbody.pdf', import.meta.url).pathname);
+  await dlg.getByText(/Načítal som 1\d hodnôt/).waitFor({ timeout: 20000 });
+  assert.equal(await dlg.getByLabel('Hmotnosť').inputValue(), '66,6');
+  assert.equal(await dlg.getByLabel('Kostrová svalová hmota').inputValue(), '24,5');
+  assert.equal(await dlg.getByLabel('Percento tuku').inputValue(), '32,3');
+  assert.equal(await dlg.getByLabel('InBody skóre').inputValue(), '72');
+  await dlg.getByRole('button', { name: 'Uložiť meranie' }).click();
+  await page.waitForTimeout(600);
+  const w = mock.writes.find((x) => x.method === 'POST' && x.table === 'body_measurements');
+  assert.equal(w.body.measured_on, '2026-11-20');
+  assert.equal(w.body.visceral_fat_level, 8);
+  assert.equal(w.body.bmr_kcal, 1366);
+});
+
+if (process.env.OCR) await scenario('InBody: z fotky sa hodnoty vyplnia samé (OCR, potrebuje internet)', TRAINER, { width: 390, height: 844 }, async (page) => {
+  await page.goto(`${BASE}/t/klienti/cl1`);
+  await page.getByRole('button', { name: 'Nové meranie' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Vybrať fotku alebo PDF').setInputFiles(new URL('./fixtures/inbody-foto.jpg', import.meta.url).pathname);
+  await dlg.getByText(/Načítal som/).waitFor({ timeout: 120000 });
+  const want = { 'Hmotnosť': '66,6', 'Kostrová svalová hmota': '24,5', 'Tuková hmota': '21,5', 'Percento tuku': '32,3', 'Viscerálny tuk (úroveň)': '8',
+    'Bazálny metabolizmus': '1366', 'InBody skóre': '72', 'Celková voda v tele': '33,1', 'Bielkoviny': '8,9', 'Minerály': '3,12', 'Pomer pás / boky': '0,89' };
+  for (const [l, v] of Object.entries(want)) assert.equal(await dlg.getByLabel(l, { exact: true }).inputValue(), v, l);
 });
 
 await scenario('klient vidí svoje InBody', CLIENT_USER, { width: 390, height: 844 }, async (page) => {

@@ -9,6 +9,8 @@ import type { Appointment, BodyMeasurement, Client } from '../lib/types';
 import { Button, Card, Empty, Field, Icon, Input, Modal, Tabs, Textarea, useAction } from './ui';
 import { LineChart } from './LineChart';
 import { AppointmentModal } from './forms';
+import { parseInBody } from '../lib/inbodyParse';
+import { readInBodyText } from '../lib/inbodyRead';
 
 type Key = 'weight_kg' | 'skeletal_muscle_kg' | 'fat_mass_kg' | 'body_fat_pct' | 'visceral_fat_level' | 'bmr_kcal' | 'inbody_score'
   | 'total_body_water_l' | 'protein_kg' | 'minerals_kg' | 'whr' | 'ecw_tbw';
@@ -140,6 +142,7 @@ function InBodyForm({ open, client, edit, previous, onClose, onSaved }: { open: 
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [seg, setSeg] = useState(false);
+  const [scan, setScan] = useState<{ state: 'idle' | 'busy' | 'done' | 'fail'; msg: string; pct?: number; filled?: string[] }>({ state: 'idle', msg: '' });
   const { busy, run } = useAction();
   useEffect(() => {
     if (!open) return;
@@ -151,9 +154,27 @@ function InBodyForm({ open, client, edit, previous, onClose, onSaved }: { open: 
         if (edit.seg_fat?.[s.key] != null) init[`fat_${s.key}`] = String(edit.seg_fat[s.key]);
       }
     }
-    setV(init); setDate(edit?.measured_on ?? today()); setNote(edit?.note ?? ''); setPhoto(null);
+    setV(init); setDate(edit?.measured_on ?? today()); setNote(edit?.note ?? ''); setPhoto(null); setScan({ state: 'idle', msg: '' });
     setSeg(Boolean(edit?.seg_lean || edit?.seg_fat));
   }, [open, edit]);
+
+  async function pickFile(f: File | null) {
+    setPhoto(f);
+    if (!f) return;
+    setScan({ state: 'busy', msg: 'Čítam výpis…' });
+    try {
+      const text = await readInBodyText(f, (msg, pct) => setScan({ state: 'busy', msg, pct }));
+      const { values, date: d } = parseInBody(text);
+      const keys = Object.keys(values) as Key[];
+      if (!keys.length) { setScan({ state: 'fail', msg: 'Z výpisu sa nepodarilo prečítať žiadne hodnoty. Skús ostrejšiu fotku (celý výpis, rovno, bez odleskov) alebo PDF – alebo hodnoty prepíš ručne.' }); return; }
+      setV((old) => { const n = { ...old }; for (const k of keys) n[k] = String(values[k]).replace('.', ','); return n; });
+      if (d && !edit) setDate(d);
+      setScan({ state: 'done', msg: '', filled: keys.map((k) => INBODY_FIELDS.find((x) => x.key === k)!.label) });
+    } catch (e) {
+      console.error(e);
+      setScan({ state: 'fail', msg: 'Výpis sa nepodarilo prečítať (skontroluj internet). Súbor sa aj tak uloží k meraniu – hodnoty prepíš ručne.' });
+    }
+  }
 
   const val = (k: string) => parseNum(v[k] ?? '');
   // dopočítané hodnoty, ak chýbajú
@@ -187,9 +208,23 @@ function InBodyForm({ open, client, edit, previous, onClose, onSaved }: { open: 
   const prevHint = (k: Key) => (previous?.[k] != null ? `minule ${num(Number(previous[k]), 2)}` : undefined);
   return (
     <Modal open={open} onClose={onClose} title={edit ? 'Upraviť InBody meranie' : 'Nové InBody meranie'} wide
-      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy}>Uložiť meranie</Button></>}>
+      footer={<><Button onClick={onClose}>Zrušiť</Button><Button variant="primary" onClick={save} busy={busy || scan.state === 'busy'}>Uložiť meranie</Button></>}>
       <div className="stack">
-        <p className="small muted">Prepíš hodnoty z výpisu InBody. Vyplň len to, čo potrebuješ – ostatné môže ostať prázdne.</p>
+        <div className="inbody-scan">
+          <b>Nahraj výpis InBody – hodnoty sa vyplnia samé</b>
+          <span className="small muted">Fotka z galérie, odfotený výpis alebo PDF z aplikácie InBody.</span>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <label className="btn btn-primary btn-md"><Icon name="up" /> Vybrať fotku alebo PDF
+              <input type="file" accept="image/*,application/pdf" hidden aria-label="Vybrať fotku alebo PDF" onChange={(e) => { void pickFile(e.target.files?.[0] ?? null); e.target.value = ''; }} /></label>
+            <label className="btn btn-secondary btn-md"><Icon name="camera" /> Odfotiť
+              <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void pickFile(e.target.files?.[0] ?? null); e.target.value = ''; }} /></label>
+          </div>
+          {photo && <span className="small">Súbor: <b>{photo.name}</b> (uloží sa k meraniu)</span>}
+          {scan.state === 'busy' && <div className="small"><span className="spinner-inline" /> {scan.msg}{scan.pct != null ? ` ${scan.pct} %` : ''}</div>}
+          {scan.state === 'done' && <div className="ok-box small">Načítal som {scan.filled!.length} {scan.filled!.length === 1 ? 'hodnotu' : scan.filled!.length < 5 ? 'hodnoty' : 'hodnôt'}: {scan.filled!.join(', ')}. <b>Skontroluj ich podľa výpisu</b> a doplň, čo chýba.</div>}
+          {scan.state === 'fail' && <div className="warn-box small">{scan.msg}</div>}
+        </div>
+        <p className="small muted">Hodnoty môžeš aj prepísať ručne. Vyplň len to, čo potrebuješ – ostatné môže ostať prázdne.</p>
         <div className="form-grid">
           <Field label="Dátum merania"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
@@ -215,9 +250,6 @@ function InBodyForm({ open, client, edit, previous, onClose, onSaved }: { open: 
             </table>
           </div>
         )}
-        <Field label="Fotka výpisu InBody (voliteľné)" hint="Uloží sa súkromne – vidí ju iba tréner a klient.">
-          <input type="file" accept="image/*,application/pdf" capture="environment" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-        </Field>
         <Field label="Poznámka"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="napr. meranie ráno nalačno" /></Field>
       </div>
     </Modal>
@@ -248,7 +280,9 @@ function InBodyDetail({ m, client, readOnly, onClose, onEdit, onDeleted }: { m: 
           </table>
         )}
         {m.note && <p className="small pre">{m.note}</p>}
-        {m.photo_path && (photo ? <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Výpis InBody" style={{ width: '100%', borderRadius: 16 }} /></a> : <span className="small muted">Načítavam fotku…</span>)}
+        {m.photo_path && (photo ? (/\.pdf$/i.test(m.photo_path)
+          ? <a className="btn btn-secondary btn-md" href={photo} target="_blank" rel="noreferrer"><Icon name="eye" /> Otvoriť výpis (PDF)</a>
+          : <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Výpis InBody" style={{ width: '100%', borderRadius: 16 }} /></a>) : <span className="small muted">Načítavam výpis…</span>)}
       </div>
     </Modal>
   );
