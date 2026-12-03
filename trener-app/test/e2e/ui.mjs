@@ -424,6 +424,15 @@ await scenario('programy: DOMA FIT a predaj PDF', TRAINER, { width: 390, height:
   assert.equal(cp.body.p_client, 'cl1');
 });
 
+await scenario('programy: vymazanie PDF a programu', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
+  await page.goto(`${BASE}/t/kniznica/programy`);
+  await page.getByText('2. PDF na predaj').waitFor();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Vymazať PDF' }).click();
+  await page.waitForTimeout(400);
+  assert.ok(mock.writes.find((w) => w.method === 'DELETE' && w.table === 'documents'), 'PDF vymazané');
+});
+
 await scenario('predaj cez QR: program čaká na platbu, tréner potvrdí', TRAINER, { width: 390, height: 844 }, async (page, mock) => {
   await page.goto(`${BASE}/t/kniznica/programy`);
   await page.getByRole('button', { name: 'Sprístupniť klientovi' }).click();
@@ -440,8 +449,8 @@ await scenario('predaj cez QR: program čaká na platbu, tréner potvrdí', TRAI
   assert.ok(acc.body.payment_id, 'prístup je naviazaný na platbu');
   assert.ok(!mock.writes.find((w) => w.method === 'PATCH' && w.table === 'training_plans'), 'plán sa pred zaplatením nezverejní');
   page.on('dialog', (d) => d.accept());
-  await page.getByText('🔒 čaká na platbu').waitFor();
-  await page.getByRole('button', { name: 'Zaplatené ✓' }).click();
+  await page.getByText('čaká na platbu', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Zaplatené', exact: true }).click();
   await page.waitForTimeout(400);
   const upd = mock.writes.find((w) => w.method === 'PATCH' && w.table === 'payments');
   assert.equal(upd.body.status, 'paid');

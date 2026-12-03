@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { supabase, must, safeFileName, signedUrl, uploadMedia } from '../lib/supabase';
+import { supabase, must, safeFileName, signedUrl, uploadMedia, MEDIA_BUCKET } from '../lib/supabase';
 import { fetchClients } from '../lib/api';
 import { useLoad } from '../lib/hooks';
 import { fmtDate, mondayOf, addDays, today } from '../lib/dates';
@@ -10,7 +10,7 @@ import { eur, parseNum } from '../lib/format';
 import type { Client, Payment, TrainingPlan } from '../lib/types';
 import { newVariableSymbol, validIban } from '../lib/payqr';
 import { fetchMyPaymentAccount, PaymentQR, type PayAccount } from './PaymentQR';
-import { Badge, Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, Select, Textarea, useAction } from './ui';
+import { Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Textarea, useAction } from './ui';
 
 export interface Doc { id: string; title: string; description: string | null; path: string; price_eur: number | null; template_plan_id: string | null; created_at: string }
 interface ReadyProgram { prefix: string; title: string; mark: string; rpc: string; desc: string }
@@ -62,65 +62,85 @@ export function ProgramsTab() {
     if (!confirm(`Odobrať prístup klientovi ${name(a.client_id)}?`)) return;
     await run(async () => { must(await supabase.from('document_access').delete().eq('id', a.id).select('id')); await reload(); });
   }
+  async function deleteDoc(d: Doc) {
+    const n = data!.access.filter((a) => a.document_id === d.id).length;
+    if (!confirm(`Naozaj vymazať PDF „${d.title}“?${n ? `\n\nPrístup k nemu stratí aj ${n} ${n === 1 ? 'klient' : 'klientov'}.` : ''}\n\nTúto akciu nejde vrátiť späť.`)) return;
+    await run(async () => {
+      must(await supabase.from('documents').delete().eq('id', d.id).select('id'));
+      await supabase.storage.from(MEDIA_BUCKET).remove([d.path]);
+      await reload();
+    }, 'PDF vymazané');
+  }
+  async function deleteTemplate(p: ReadyProgram, tpl: TrainingPlan) {
+    if (!confirm(`Naozaj vymazať program ${p.title} z knižnice?\n\nKlienti, ktorým si ho už priradil, ho majú ako vlastnú kópiu – tá im zostane. Program môžeš kedykoľvek pridať späť.`)) return;
+    await run(async () => { must(await supabase.from('training_plans').delete().eq('id', tpl.id).select('id')); await reload(); }, `Program ${p.title} vymazaný z knižnice`);
+  }
 
   return (
     <div className="stack">
+      <div>
+        <h3 style={{ margin: '4px 0 2px' }}>1. Tréningové programy</h3>
+        <p className="small muted" style={{ margin: 0 }}>Hotové programy s tréningami. Klientovi ho priradíš v jeho profile → Tréningy → Nový plán → „Zo šablóny“.</p>
+      </div>
       {READY_PROGRAMS.map((p) => {
         const tpl = data.templates.find((t) => t.name.startsWith(p.prefix));
         return (
-          <Card key={p.prefix} title={<span className="row"><span className="brand-mark" style={{ width: 28, height: 28, fontSize: '.8rem' }}>{p.mark}</span> {p.title}</span>}>
+          <Card key={p.prefix} title={<span className="row"><span className="brand-mark" style={{ width: 28, height: 28, fontSize: '.8rem' }}>{p.mark}</span> {p.title} {tpl ? <Badge tone="green">V knižnici</Badge> : <Badge>Nepridaný</Badge>}</span>}>
             <div className="stack">
-              <p className="small muted">{p.desc}</p>
+              <p className="small muted" style={{ margin: 0 }}>{p.desc}</p>
               {tpl ? (
-                <div className="row">
-                  <Badge tone="green">V knižnici</Badge>
-                  <Button size="sm" icon="eye" onClick={() => nav(`/t/plan/${tpl.id}`)}>Otvoriť a upraviť</Button>
-                  <span className="small muted">Klientovi ho priradíš v jeho profile → Tréningy → Nový plán → „Zo šablóny“, alebo pri sprístupnení PDF nižšie.</span>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <Button icon="edit" onClick={() => nav(`/t/plan/${tpl.id}`)}>Otvoriť a upraviť</Button>
+                  <Button variant="danger" icon="trash" onClick={() => deleteTemplate(p, tpl)} busy={busy}>Vymazať program</Button>
                 </div>
-              ) : <Button variant="primary" icon="plus" onClick={() => addProgram(p)} busy={busy}>Pridať {p.title} do knižnice</Button>}
+              ) : <div><Button variant="primary" icon="plus" onClick={() => addProgram(p)} busy={busy}>Pridať {p.title} do knižnice</Button></div>}
+            </div>
+          </Card>
+        );
+      })}
+
+      <div style={{ marginTop: 10 }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 style={{ margin: '4px 0 2px' }}>2. PDF na predaj</h3>
+            <p className="small muted" style={{ margin: 0 }}>Nahraj PDF, nastav cenu a sprístupni ho klientovi, ktorý ho kúpil.</p>
+          </div>
+          <Button variant="primary" icon="plus" onClick={() => setUpload(true)}>Nahrať PDF</Button>
+        </div>
+      </div>
+      {data.docs.length === 0 ? <Card><Empty>Zatiaľ tu nie je žiadne PDF. Klikni na „Nahrať PDF“.</Empty></Card> : data.docs.map((d) => {
+        const acc = data.access.filter((a) => a.document_id === d.id);
+        return (
+          <Card key={d.id} title={<span>{d.title}{d.price_eur != null && <span className="muted"> · {eur(d.price_eur)}</span>}</span>}>
+            <div className="stack">
+              {d.description && <p className="small muted" style={{ margin: 0 }}>{d.description}</p>}
+              <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <Button icon="eye" onClick={() => openDoc(d)}>Otvoriť PDF</Button>
+                <Button variant="primary" icon="user" onClick={() => setGrant(d)}>Sprístupniť klientovi</Button>
+                <Button variant="danger" icon="trash" onClick={() => deleteDoc(d)} busy={busy}>Vymazať PDF</Button>
+              </div>
+              <div className="small">
+                <div className="muted" style={{ marginBottom: 6 }}>{acc.length === 0 ? 'Zatiaľ ho nemá žiadny klient.' : `Klienti s prístupom (${acc.length}):`}</div>
+                {acc.length > 0 && <div className="stack-sm">
+                  {acc.map((a) => {
+                    const p = data.pays.find((x) => x.id === a.payment_id);
+                    const waiting = p && p.status !== 'paid';
+                    return (
+                      <div key={a.id} className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                        <Link to={`/t/klienti/${a.client_id}`} style={{ fontWeight: 600 }}>{name(a.client_id)}</Link>
+                        {waiting ? <Badge tone="amber">čaká na platbu</Badge> : p ? <Badge tone="green">zaplatené</Badge> : <Badge>zadarmo</Badge>}
+                        {waiting && <Button size="sm" variant="primary" icon="check" onClick={() => markPaid(p!)}>Zaplatené</Button>}
+                        <Button size="sm" variant="ghost" icon="x" onClick={() => revoke(a)}>Odobrať prístup</Button>
+                      </div>
+                    );
+                  })}
+                </div>}
+              </div>
             </div>
           </Card>
         );
       })}
       <p className="small muted">Videá cvikov: v Knižnici → Cviky pri cviku vlož odkaz na YouTube – klientovi sa prehrá priamo v aplikácii pod „Ukážka“.</p>
-
-      <Card title="Materiály na predaj (PDF)" actions={<Button size="sm" variant="primary" icon="plus" onClick={() => setUpload(true)}>Nahrať PDF</Button>}>
-        {data.docs.length === 0 ? <Empty>Nahraj PDF (napr. DOMA FIT) a sprístupni ho klientom, ktorí si ho kúpili.</Empty> : (
-          <div className="stack">
-            {data.docs.map((d) => {
-              const acc = data.access.filter((a) => a.document_id === d.id);
-              return (
-                <div key={d.id} className="ex-row">
-                  <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-                    <div className="grow" style={{ minWidth: 200 }}><b>{d.title}</b>{d.price_eur != null && <span className="muted"> · {eur(d.price_eur)}</span>}
-                      {d.description && <div className="small muted">{d.description}</div>}</div>
-                    <div className="row">
-                      <Button size="sm" icon="eye" onClick={() => openDoc(d)}>Otvoriť</Button>
-                      <Button size="sm" variant="primary" icon="user" onClick={() => setGrant(d)}>Sprístupniť klientovi</Button>
-                    </div>
-                  </div>
-                  <div className="small" style={{ marginTop: 8 }}>
-                    {acc.length === 0 ? <span className="muted">Zatiaľ ho nemá nikto.</span> : (
-                      <div className="row" style={{ gap: 6 }}>
-                        <span className="muted">Majú prístup ({acc.length}):</span>
-                        {acc.map((a) => {
-                          const p = data.pays.find((x) => x.id === a.payment_id);
-                          const waiting = p && p.status !== 'paid';
-                          return <span key={a.id} className="chip" style={{ padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <Link to={`/t/klienti/${a.client_id}`}>{name(a.client_id)}</Link>
-                            {waiting ? <><Badge tone="amber">🔒 čaká na platbu</Badge><button className="btn btn-primary btn-sm" style={{ padding: '2px 10px' }} onClick={() => markPaid(p!)}>Zaplatené ✓</button></>
-                              : p ? <Badge tone="green">zaplatené</Badge> : null}
-                            <button className="icon-btn" style={{ width: 20, height: 20 }} aria-label="Odobrať" onClick={() => revoke(a)}><Icon name="x" size={12} /></button></span>;
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
       <UploadDocModal open={upload} onClose={() => setUpload(false)} trainerId={session!.user.id} templates={data.templates} onSaved={reload} />
       <GrantModal doc={grant} clients={data.clients} access={data.access} iban={data.iban} onClose={() => setGrant(null)} onSaved={reload} />
     </div>
