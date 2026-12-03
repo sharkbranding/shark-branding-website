@@ -9,7 +9,7 @@ import { GROUP_LABEL, MUSCLE_GROUPS, PLAN_STATUS_LABEL } from '../../lib/labels'
 import { currentPlanWeek, groupExercises, planEndDate } from '../../lib/training';
 import { addReps, roundLoad } from '../../lib/calories';
 import type { Client, Exercise, IntakeForm, PlanWorkout, SetDetail, WorkoutExercise, WorkoutLog } from '../../lib/types';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
+import { Badge, Button, Card, DecimalInput, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
 import { IntakeAnswers } from './client/OverviewTab';
 
 type WorkoutFull = PlanFull['workouts'][number];
@@ -327,7 +327,7 @@ function ExerciseEditor({ e, exercises, last, onChange, onDelete, onReplace, onU
   const [more, setMore] = useState(false);
   const num = (k: keyof WorkoutExercise, label: string, step = '1') => (
     <Field label={label}>
-      <input className="input input-sm" inputMode="decimal" step={step} defaultValue={(e[k] as number | null) ?? ''} key={`${e.id}-${k}-${e[k]}`}
+      <input className="input input-sm" inputMode="decimal" step={step} defaultValue={e[k] == null ? '' : String(e[k]).replace('.', ',')} key={`${e.id}-${k}-${e[k]}`}
         onBlur={(ev) => { const v = parseNum(ev.target.value); if (v !== (e[k] == null ? null : Number(e[k]))) onChange({ [k]: v } as Partial<WorkoutExercise>); }} />
     </Field>
   );
@@ -574,8 +574,8 @@ function SetDetailsEditor({ e, onChange }: { e: WorkoutExercise; onChange: (p: P
       {rows.map((r, i) => (
         <div key={i} className="sd-row">
           <span className="sd-no">{i + 1}.</span>
-          <label className="sd-field"><input className="input input-sm" inputMode="decimal" aria-label={`Séria ${i + 1} kg`} value={r.load ?? ''}
-            onChange={(ev) => set(i, { load: parseNum(ev.target.value) })} onBlur={() => commit(rows)} /><span>kg</span></label>
+          <label className="sd-field"><DecimalInput className="input-sm" aria-label={`Séria ${i + 1} kg`} value={r.load}
+            onValue={(n) => set(i, { load: n })} onBlur={() => commit(rows)} /><span>kg</span></label>
           <label className="sd-field"><input className="input input-sm" aria-label={`Séria ${i + 1} opakovania`} value={r.reps ?? ''}
             onChange={(ev) => set(i, { reps: ev.target.value || null })} onBlur={() => commit(rows)} /><span>opak.</span></label>
           <button className="icon-btn danger" aria-label="Odstrániť sériu" onClick={() => { const n = rows.filter((_, j) => j !== i); setRows(n.length ? n : null); commit(n.length ? n : null); }}><Icon name="x" size={14} /></button>

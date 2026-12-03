@@ -14,11 +14,11 @@ import { Comments } from '../../components/Comments';
 interface Row { reps: string; load: string }
 
 function defaultRows(e: WorkoutExercise): Row[] {
-  if (e.set_details?.length) return e.set_details.map((d) => ({ reps: (d.reps ?? '').match(/\d+/g)?.slice(-1)[0] ?? '', load: d.load != null ? String(d.load) : '' }));
+  if (e.set_details?.length) return e.set_details.map((d) => ({ reps: (d.reps ?? '').match(/\d+/g)?.slice(-1)[0] ?? '', load: d.load != null ? String(d.load).replace('.', ',') : '' }));
   const n = e.group_rounds ?? e.sets ?? 3;
   const reps = (e.reps ?? '').match(/\d+/g);
   const r = reps ? reps[reps.length - 1] : '';
-  return Array.from({ length: Math.max(1, n) }, () => ({ reps: r, load: e.load_kg != null ? String(Number(e.load_kg)) : '' }));
+  return Array.from({ length: Math.max(1, n) }, () => ({ reps: r, load: e.load_kg != null ? String(Number(e.load_kg)).replace('.', ',') : '' }));
 }
 
 export default function ClientWorkout() {
@@ -49,7 +49,7 @@ export function WorkoutLogger({ workoutId, client, backTo, byTrainer }: { workou
     const init: Record<string, Row[]> = {};
     for (const e of data.w.exercises) {
       const logged = data.log?.sets.filter((s) => s.workout_exercise_id === e.id).sort((a, b) => a.set_no - b.set_no) ?? [];
-      init[e.id] = logged.length ? logged.map((s) => ({ reps: s.reps != null ? String(s.reps) : '', load: s.load_kg != null ? String(Number(s.load_kg)) : '' })) : defaultRows(e);
+      init[e.id] = logged.length ? logged.map((s) => ({ reps: s.reps != null ? String(s.reps) : '', load: s.load_kg != null ? String(Number(s.load_kg)).replace('.', ',') : '' })) : defaultRows(e);
     }
     setRows(init);
     setComment(data.log?.comment ?? '');

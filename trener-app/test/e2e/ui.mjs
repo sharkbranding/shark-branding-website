@@ -395,16 +395,18 @@ await scenario('rôzna váha v sériách a zápis trénerom', TRAINER, { width: 
   await page.goto(`${BASE}/t/plan/p1`);
   await page.getByRole('button', { name: /3\. týždeň/ }).click();
   await page.getByRole('button', { name: '+ Rôzna váha v sériách' }).first().click();
-  await page.getByLabel('Séria 3 kg').fill('65');
+  await page.getByLabel('Séria 3 kg').fill('');
+  await page.getByLabel('Séria 3 kg').pressSequentially('67,5', { delay: 40 }); // písanie po znakoch – čiarka nesmie zmiznúť
+  assert.equal(await page.getByLabel('Séria 3 kg').inputValue(), '67,5');
   await page.getByLabel('Séria 3 kg').blur();
   await page.waitForTimeout(300);
   const p = mock.writes.filter((w) => w.method === 'PATCH' && w.table === 'workout_exercises' && w.body.set_details).pop();
-  assert.deepEqual(p.body.set_details.map((d) => d.load), [62.5, 62.5, 65]);
+  assert.deepEqual(p.body.set_details.map((d) => d.load), [62.5, 62.5, 67.5]);
   assert.equal(p.body.sets, 3);
   await page.getByRole('button', { name: 'Zapísať výsledky' }).first().click();
   await page.getByText('Zapisuješ tréning za klienta').waitFor();
   await page.getByLabel('Drep s veľkou činkou séria 3 kg').waitFor();
-  assert.equal(await page.getByLabel('Drep s veľkou činkou séria 3 kg').inputValue(), '65');
+  assert.equal(await page.getByLabel('Drep s veľkou činkou séria 3 kg').inputValue(), '67,5');
 });
 
 await scenario('kalkulačka kalórií a vlastné kalórie trénera', TRAINER, { width: 390, height: 844 }, async (page, mock) => {

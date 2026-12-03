@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Link } from 'react-router-dom';
+import { parseNum } from '../lib/format';
 
 // ---------------------------------------------------------------------------
 // Ikony (inline SVG, bez závislostí)
@@ -119,6 +120,17 @@ export function Field({ label, hint, children, className = '' }: { label: ReactN
 }
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <input {...props} className={`input ${props.className ?? ''}`} />; }
+/** Číslo s desatinnou čiarkou (12,5): počas písania drží text, von posiela číslo – čiarka nezmizne */
+export function DecimalInput({ value, onValue, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: number | null | undefined; onValue: (v: number | null) => void }) {
+  const show = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','));
+  const [raw, setRaw] = useState(show(value));
+  const [focus, setFocus] = useState(false);
+  // zmenu zvonka (napr. iný záznam) prevziať, ale nie počas písania
+  useEffect(() => { if (!focus && parseNum(raw) !== (value ?? null)) setRaw(show(value)); }, [value, focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <input inputMode="decimal" {...rest} className={`input ${rest.className ?? ''}`} value={raw}
+    onFocus={(e) => { setFocus(true); rest.onFocus?.(e); }} onBlur={(e) => { setFocus(false); rest.onBlur?.(e); }}
+    onChange={(e) => { const t = e.target.value.replace(/[^\d,.\-]/g, ''); setRaw(t); onValue(parseNum(t)); }} />;
+}
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { return <textarea rows={3} {...props} className={`input ${props.className ?? ''}`} />; }
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) { return <select {...props} className={`input ${props.className ?? ''}`} />; }
 

@@ -8,7 +8,7 @@ import { num, parseNum } from '../../lib/format';
 import { DAY_TYPE_LABEL, PLAN_STATUS_LABEL } from '../../lib/labels';
 import { allergenConflicts, itemNutrition, mealNutrition, sumTotals } from '../../lib/nutrition';
 import type { Food, IntakeForm, Meal, MealDay, MealItem, MealPlan, Recipe } from '../../lib/types';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
+import { Badge, Button, Card, DecimalInput, Empty, ErrorBox, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Textarea, useAction } from '../../components/ui';
 import { MacroSummary, ShoppingModal, targetsFor, TargetsOnly } from '../../components/ClientViews';
 import { IntakeAnswers } from './client/OverviewTab';
 
@@ -374,7 +374,7 @@ function MealPlanSettings({ open, onClose, plan, onSave }: { open: boolean; onCl
   const [v, setV] = useState<Partial<MealPlan>>(plan);
   useEffect(() => { if (open) setV(plan); }, [open, plan]);
   const numField = (k: keyof MealPlan, label: string) => (
-    <Field label={label}><Input inputMode="decimal" value={(v[k] as number | null) ?? ''} onChange={(e) => setV({ ...v, [k]: parseNum(e.target.value) })} /></Field>
+    <Field label={label}><DecimalInput value={v[k] as number | null} onValue={(n) => setV({ ...v, [k]: n })} /></Field>
   );
   return (
     <Modal open={open} onClose={onClose} title="Ciele a nastavenia jedálnička" wide

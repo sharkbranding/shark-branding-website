@@ -8,7 +8,7 @@ import { num, parseNum } from '../../lib/format';
 import { ALLERGENS, EQUIPMENT, MUSCLE_GROUPS } from '../../lib/labels';
 import { itemNutrition, mealNutrition } from '../../lib/nutrition';
 import type { Exercise, Food, MealPlan, MessageTemplate, Recipe, RecipeItem, TrainingPlan } from '../../lib/types';
-import { Badge, Button, Card, Checkbox, Empty, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Tabs, Textarea, useAction } from '../../components/ui';
+import { Badge, Button, Card, Checkbox, DecimalInput, Empty, Field, Icon, Input, Modal, PageHeader, Select, Spinner, Tabs, Textarea, useAction } from '../../components/ui';
 import { NewMealPlanModal, NewPlanModal } from '../../components/planModals';
 import { FoodPicker } from './MealPlanBuilder';
 import { ProgramsTab } from '../../components/Programs';
@@ -140,7 +140,7 @@ function FoodsTab() {
     }, 'Potravina uložená');
     if (ok) { setEdit(null); await reload(); }
   }
-  const n = (k: keyof Food, label: string) => <Field label={label}><Input inputMode="decimal" value={(edit?.[k] as number | null) ?? ''} onChange={(e) => setEdit({ ...edit!, [k]: parseNum(e.target.value) })} /></Field>;
+  const n = (k: keyof Food, label: string) => <Field label={label}><DecimalInput value={edit?.[k] as number | null} onValue={(n) => setEdit({ ...edit!, [k]: n })} /></Field>;
   return (
     <Card title={`${list.length} potravín`} actions={<Button variant="primary" size="sm" icon="plus" onClick={() => setEdit(emptyFood)}>Vlastná potravina</Button>}>
       <Input placeholder="Hľadať…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 10 }} />
@@ -239,7 +239,7 @@ function RecipesTab() {
           <div className="stack">
             <div className="form-grid">
               <Field label="Názov"><Input value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
-              <Field label="Počet porcií"><Input inputMode="decimal" value={edit.servings ?? ''} onChange={(e) => setEdit({ ...edit, servings: parseNum(e.target.value) ?? 1 })} /></Field>
+              <Field label="Počet porcií"><DecimalInput value={edit.servings} onValue={(n) => setEdit({ ...edit, servings: n ?? 1 })} /></Field>
             </div>
             <table className="meal-items">
               <thead><tr><th>Surovina</th><th className="num">Gramáž</th><th>Stav</th><th className="num">kcal</th><th></th></tr></thead>

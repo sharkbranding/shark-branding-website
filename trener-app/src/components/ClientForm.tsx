@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { Client } from '../lib/types';
 import { COOP_LABEL, STATUS_LABEL } from '../lib/labels';
-import { parseNum } from '../lib/format';
-import { Field, Input, Select, Textarea } from './ui';
+import { DecimalInput, Field, Input, Select, Textarea } from './ui';
 
 export type ClientDraft = Partial<Client>;
 
@@ -27,7 +26,7 @@ export function ClientForm({ value, onChange, showStatus }: { value: ClientDraft
         <Field label="E-mail" hint="Potrebný pre pozvánku do klientskej zóny"><Input type="email" {...txt('email')} /></Field>
         <Field label="Telefón"><Input type="tel" {...txt('phone')} /></Field>
         <Field label="Dátum narodenia"><Input type="date" {...txt('birth_date')} /></Field>
-        <Field label="Výška (cm)"><Input inputMode="decimal" value={value.height_cm ?? ''} onChange={(e) => set('height_cm', parseNum(e.target.value))} /></Field>
+        <Field label="Výška (cm)"><DecimalInput value={value.height_cm} onValue={(n) => set('height_cm', n)} /></Field>
         <Field label="Typ spolupráce">
           <Select value={value.cooperation ?? 'personal'} onChange={(e) => onChange({ ...value, cooperation: e.target.value as Client['cooperation'], ...(value.id ? {} : modulesFor(e.target.value as Client['cooperation'])) })}>
             {Object.entries(COOP_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
