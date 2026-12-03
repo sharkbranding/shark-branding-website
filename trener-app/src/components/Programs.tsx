@@ -26,7 +26,7 @@ interface Access { id: string; document_id: string; client_id: string; granted_a
 export function ProgramsTab() {
   const { session } = useAuth();
   const nav = useNavigate();
-  const { data, reload } = useLoad(async () => {
+  const { data, error, reload } = useLoad(async () => {
     const [docs, access, templates, clients, settings] = await Promise.all([
       supabase.from('documents').select('*').order('created_at', { ascending: false }).then(must),
       supabase.from('document_access').select('*').then(must),
@@ -42,6 +42,7 @@ export function ProgramsTab() {
   const [upload, setUpload] = useState(false);
   const [grant, setGrant] = useState<Doc | null>(null);
   const { busy, run } = useAction();
+  if (!data && error) return <Empty>Programy sa nepodarilo načítať. Databáza ešte nemá poslednú aktualizáciu – v Supabase spusti SQL aktualizáciu (SQL Editor → Run) a obnov stránku.<br /><span className="small muted">{error}</span></Empty>;
   if (!data) return <Empty>Načítavam…</Empty>;
   const name = (id: string) => data.clients.find((c) => c.id === id)?.full_name ?? '?';
 
