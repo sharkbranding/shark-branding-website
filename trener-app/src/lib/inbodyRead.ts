@@ -45,7 +45,8 @@ async function readPdf(file: File): Promise<{ text: string; canvas: HTMLCanvasEl
 
 async function loadImage(file: File): Promise<HTMLCanvasElement> {
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  // malé fotky zväčšiť (OCR potrebuje väčšie písmo), veľké zmenšiť
+  const scale = Math.min(2.5, 3200 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
   const g = c.getContext('2d')!;
@@ -57,7 +58,7 @@ async function loadImage(file: File): Promise<HTMLCanvasElement> {
 async function ocr(canvas: HTMLCanvasElement, onProgress: Progress): Promise<string> {
   onProgress('Pripravujem čítanie textu (prvýkrát to chvíľu trvá)…', 0);
   const { createWorker } = await import('tesseract.js');
-  const worker = await createWorker('eng', 1, {
+  const worker = await createWorker(['slk', 'eng'], 1, {
     logger: (m: { status: string; progress: number }) => { if (m.status === 'recognizing text') onProgress('Čítam údaje z fotky…', Math.round(m.progress * 100)); },
   });
   try {

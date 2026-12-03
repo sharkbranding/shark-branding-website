@@ -327,8 +327,14 @@ if (process.env.OCR) await scenario('InBody: z fotky sa hodnoty vyplnia samé (O
   await page.goto(`${BASE}/t/klienti/cl1`);
   await page.getByRole('button', { name: 'Nové meranie' }).click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByLabel('Vybrať fotku alebo PDF').setInputFiles(new URL('./fixtures/inbody-foto.jpg', import.meta.url).pathname);
-  await dlg.getByText(/Načítal som/).waitFor({ timeout: 120000 });
+  // INBODY_FILE = vlastný výpis na vyskúšanie (vypíše, čo sa vyplnilo; nič sa neukladá)
+  await dlg.getByLabel('Vybrať fotku alebo PDF').setInputFiles(process.env.INBODY_FILE || new URL('./fixtures/inbody-foto.jpg', import.meta.url).pathname);
+  await dlg.getByText(/Načítal som/).waitFor({ timeout: 180000 });
+  if (process.env.INBODY_FILE) {
+    for (const l of ['Hmotnosť', 'Kostrová svalová hmota', 'Tuková hmota', 'Percento tuku', 'Viscerálny tuk (úroveň)', 'Bazálny metabolizmus', 'InBody skóre', 'Celková voda v tele', 'Bielkoviny', 'Minerály', 'Pomer pás / boky', 'Dátum merania'])
+      console.log('   ', l, '=', await dlg.getByLabel(l, { exact: true }).inputValue());
+    return;
+  }
   const want = { 'Hmotnosť': '66,6', 'Kostrová svalová hmota': '24,5', 'Tuková hmota': '21,5', 'Percento tuku': '32,3', 'Viscerálny tuk (úroveň)': '8',
     'Bazálny metabolizmus': '1366', 'InBody skóre': '72', 'Celková voda v tele': '33,1', 'Bielkoviny': '8,9', 'Minerály': '3,12', 'Pomer pás / boky': '0,89' };
   for (const [l, v] of Object.entries(want)) assert.equal(await dlg.getByLabel(l, { exact: true }).inputValue(), v, l);

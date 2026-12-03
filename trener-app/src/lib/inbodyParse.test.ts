@@ -77,3 +77,37 @@ Waist-Hip Ratio 0.89 (0.75-0.`;
     expect(date).toBe('2026-11-20');
   });
 });
+
+describe('parseInBody – slovenský InBody 370 z fotky (OCR, vymyslené hodnoty)', () => {
+  it('dvojriadkové názvy, hodnota o riadok vyššie, skóre rozdelené OCR', () => {
+    const text = `ID [Výška | Vek Pohlavie| Datum / Cas Testu 0900 000 000
+| 111111-1 170cm 33 Žena 2026.02.10. 08:30
+Analýza Zloženia Tela InBody Stav
+Celkova 30,8
+Voda Tela © (3371~40,5) 30.8 40 1 6 8 /100 Bodov
+Proteín (kg) 8,2 (42,6-52,0) 41,5 zloženia tela.
+Co 305 nekostný (65,3~74,9) Kontrola Hmotnosti———
+Minerálne látky (kg) (3 07~3 75)
+’ i Cieľová Hmotnosť 63,0 kg
+Množstvo 24,1 i
+Telesného Tuku (kg) (13:0~20.8) Kontrola Hmotnosti S42 kg
+Kontrola Tukov - 10.5 kg
+Hmotnosť (kg) 55 70 85 100 115 130 145 160 175 190 205 %
+eet nt 65,6 PBF O Normálna O Lehce cez Wi Nad
+Hmotnosť 70 80 9 100 110 120 130 140 150 160 170 % . . A
+kostrového Svalstva NI 228 Hladina Viscerálneho Tuku ———
+; | Pod 10 Nad
+Telesného Tuku 2 kr sms ss on 24,1 Úroveň 11
+Beztuková Hmotnosť ~~ 41,5 kg
+Analvza Obezity Bazalny Metabolický Pomer 1270 kcal
+= > : Pomer Obvodov PasuaBokov 0 88 ( 075~085 )
+Tuku v Tele eS ——— 36,7 Obsah Mineralov v Kostiach 2,61 kg ~~ 2.53~3,09
+Lean Mass „Fat Mass... Odporúčanýkalorický príjem 1760 kcal`;
+    const { values, date } = parseInBody(text);
+    expect(values).toEqual({
+      weight_kg: 65.6, skeletal_muscle_kg: 22.8, fat_mass_kg: 24.1, body_fat_pct: 36.7, visceral_fat_level: 11,
+      bmr_kcal: 1270, inbody_score: 68, total_body_water_l: 30.8, protein_kg: 8.2, minerals_kg: 3.05, whr: 0.88,
+    });
+    expect(date).toBe('2026-02-10');
+  });
+});
